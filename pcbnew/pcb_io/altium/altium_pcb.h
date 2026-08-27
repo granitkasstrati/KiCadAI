@@ -378,6 +378,11 @@ private:
      * Return the 3D model @p aModelName embedded in @p aFootprint, inflating and embedding
      * @p aCompressedData first if it is not there yet.
      *
+     * Models are deduplicated by @p aCompressedData content: an identical model already
+     * embedded in @p aFootprint is reused, and one embedded in another footprint under the
+     * same name is shared rather than duplicated. A same-name model with different content
+     * is embedded under a suffixed name.
+     *
      * @param aFootprint
      * @param aModelName
      * @param aCompressedData
@@ -469,6 +474,8 @@ private:
     std::map<PCB_LAYER_ID, int>          m_padstackLayerIndex;
 
     std::map<wxString, ALTIUM_EMBEDDED_MODEL_DATA>  m_EmbeddedModels;
+
+    std::map<std::string, std::map<wxString, std::shared_ptr<EMBEDDED_FILES::EMBEDDED_FILE>>> m_embeddedModelFiles;
     std::map<ALTIUM_RULE_KIND, std::vector<ARULE6>> m_rules;
     std::map<ALTIUM_RECORD, std::multimap<int, const AEXTENDED_PRIMITIVE_INFORMATION>>
             m_extendedPrimitiveInformationMaps;
