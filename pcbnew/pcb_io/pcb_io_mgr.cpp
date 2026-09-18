@@ -291,6 +291,7 @@ bool PCB_IO_MGR::ConvertLibrary( const std::map<std::string, UTF8>& aOldFileProp
                                SEVERITY::RPT_SEVERITY_ERROR );
         }
     };
+    int convertedCount = 0;
 
     try
     {
@@ -327,6 +328,7 @@ bool PCB_IO_MGR::ConvertLibrary( const std::map<std::string, UTF8>& aOldFileProp
                 }
 
                 kicadPI->FootprintSave( aNewFilePath, fp, &props );
+                convertedCount++;
             }
             catch( const IO_ERROR& io_err )
             {
@@ -354,7 +356,7 @@ bool PCB_IO_MGR::ConvertLibrary( const std::map<std::string, UTF8>& aOldFileProp
         return false;
     }
 
-    return true;
+    return convertedCount > 0;
 }
 
 
