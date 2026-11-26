@@ -57,6 +57,7 @@
 #include <bitmaps.h>
 #include <kiway_holder.h>
 #include <kiway.h>
+#include <kiplatform/ui.h>
 #include <macros.h>
 #include <pgm_base.h>
 #include <settings/settings_manager.h>
@@ -180,6 +181,8 @@ EDA_3D_CANVAS::EDA_3D_CANVAS( wxWindow* aParent, const wxGLAttributes& aGLAttrib
 
     for( wxEventType eventType : events )
         Connect( eventType, wxEventHandler( EDA_3D_CANVAS::OnEvent ), nullptr, m_eventDispatcher );
+
+    KIPLATFORM::UI::ImmControl( this, false );
 }
 
 

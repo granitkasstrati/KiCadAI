@@ -35,6 +35,7 @@
 #include <build_version.h>
 #include <class_draw_panel_gal.h>
 #include <dpi_scaling_common.h>
+#include <kiplatform/ui.h>
 #include <macros.h>
 #include <pgm_base.h>
 #include <settings/common_settings.h>
@@ -105,6 +106,8 @@ EDA_3D_MODEL_VIEWER::EDA_3D_MODEL_VIEWER( wxWindow* aParent, const wxGLAttribute
     m_BiuTo3dUnits = 1.0;
 
     m_glRC = nullptr;
+
+    KIPLATFORM::UI::ImmControl( this, false );
 }
 
 
