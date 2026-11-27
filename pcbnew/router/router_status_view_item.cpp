@@ -45,6 +45,40 @@ std::vector<int> ROUTER_STATUS_VIEW_ITEM::ViewGetLayers() const
     return { LAYER_UI_START, LAYER_UI_START + 1 };
 }
 
+void ROUTER_STATUS_VIEW_ITEM::panelMetrics( KIGFX::GAL* aGal, VECTOR2I& aSize, VECTOR2I& aMargin ) const
+{
+    KIGFX::PREVIEW::TEXT_DIMS textDims = KIGFX::PREVIEW::GetConstantGlyphHeight( aGal, -1 );
+    KIGFX::PREVIEW::TEXT_DIMS hintDims = KIGFX::PREVIEW::GetConstantGlyphHeight( aGal, -2 );
+    KIFONT::FONT*             font = KIFONT::FONT::GetFont();
+    const KIFONT::METRICS&    fontMetrics = KIFONT::METRICS::Default();
+
+    int textWidth = std::max(
+            GRTextWidth( m_status, font, textDims.GlyphSize, textDims.StrokeWidth, false, false, fontMetrics ),
+            GRTextWidth( m_hint, font, hintDims.GlyphSize, hintDims.StrokeWidth, false, false, fontMetrics ) );
+
+    aMargin = KiROUND( textDims.GlyphSize.x * 0.4, textDims.GlyphSize.y * 0.6 );
+    aSize = VECTOR2I( textWidth + aMargin.x, KiROUND( textDims.GlyphSize.y * 1.7 ) );
+
+    if( !m_hint.IsEmpty() )
+        aSize.y += KiROUND( hintDims.GlyphSize.y * 1.2 );
+}
+
+
+void ROUTER_STATUS_VIEW_ITEM::Place( KIGFX::GAL* aGal, const VECTOR2I& aCursorPos,
+                                     KIGFX::PREVIEW::CURSOR_TRAIL& aTrail )
+{
+    VECTOR2I size;
+    VECTOR2I margin;
+
+    panelMetrics( aGal, size, margin );
+
+    aTrail.SetPanelSize( aGal, size + margin * 2 );
+
+    m_trail = aTrail;
+    SetPosition( aCursorPos );
+}
+
+
 void ROUTER_STATUS_VIEW_ITEM::ViewDraw( int aLayer, KIGFX::VIEW* aView ) const
 {
     KIGFX::GAL* gal = aView->GetGAL();
@@ -57,21 +91,13 @@ void ROUTER_STATUS_VIEW_ITEM::ViewDraw( int aLayer, KIGFX::VIEW* aView ) const
     KIGFX::PREVIEW::TEXT_DIMS textDims = KIGFX::PREVIEW::GetConstantGlyphHeight( gal, -1 );
     KIGFX::PREVIEW::TEXT_DIMS hintDims = KIGFX::PREVIEW::GetConstantGlyphHeight( gal, -2 );
     KIFONT::FONT*             font = KIFONT::FONT::GetFont();
-    const KIFONT::METRICS&    fontMetrics = KIFONT::METRICS::Default();
     TEXT_ATTRIBUTES           textAttrs;
-    int                       textWidth;
+    VECTOR2I                  size;
+    VECTOR2I                  margin;
 
-    textWidth = std::max( GRTextWidth( m_status, font, textDims.GlyphSize, textDims.StrokeWidth,
-                                       false, false, fontMetrics ),
-                          GRTextWidth( m_hint, font, hintDims.GlyphSize, hintDims.StrokeWidth,
-                                       false, false, fontMetrics ) );
+    panelMetrics( gal, size, margin );
 
-    VECTOR2I margin = KiROUND( textDims.GlyphSize.x * 0.4, textDims.GlyphSize.y * 0.6 );
-    VECTOR2I size( textWidth + margin.x, KiROUND( textDims.GlyphSize.y * 1.7 ) );
-    VECTOR2I offset( margin.x * 5, -( size.y + margin.y * 5 ) );
-
-    if( !m_hint.IsEmpty() )
-        size.y += KiROUND( hintDims.GlyphSize.y * 1.2 );
+    VECTOR2I offset = m_trail.PanelCentre( gal ) - size / 2;
 
     if( drawingDropShadows )
     {

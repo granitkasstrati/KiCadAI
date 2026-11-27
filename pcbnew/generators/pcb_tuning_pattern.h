@@ -26,6 +26,7 @@
 #include <pcb_track.h>
 #include <geometry/geometry_utils.h>
 #include <pcb_base_edit_frame.h>
+#include <preview_items/preview_utils.h>
 #include <router/pns_meander.h>
 #include <router/pns_meander_placer_base.h>
 #include <router/pns_router.h>
@@ -70,6 +71,8 @@ public:
 
     void SetIsTimeDomain( const bool aIsTimeDomain );
 
+    void Place( KIGFX::GAL* aGal, const VECTOR2I& aCursorPos, KIGFX::PREVIEW::CURSOR_TRAIL& aTrail );
+
     const BOX2I ViewBBox() const override;
 
     std::vector<int> ViewGetLayers() const override;
@@ -77,6 +80,9 @@ public:
     void ViewDraw( int aLayer, KIGFX::VIEW* aView ) const override;
 
 protected:
+    /// Size of the text area and the margin drawn around it, both in world units
+    void panelMetrics( KIGFX::GAL* aGal, VECTOR2I& aSize, VECTOR2I& aMargin ) const;
+
     EDA_DRAW_FRAME* m_frame;
     VECTOR2I        m_pos;
     double          m_min;
@@ -95,6 +101,9 @@ protected:
     wxString        m_netValue;
     wxString        m_chainValue;
     bool            m_hasSignalValue = false;
+
+    KIGFX::PREVIEW::CURSOR_TRAIL m_trail;
+
 public:
     void SetScopeLine( const wxString& aLine ) { m_scopeLine = aLine; }
     void SetNetAndSignalValues( const wxString& aNetVal, const wxString& aSignalVal, bool aHasSignal )

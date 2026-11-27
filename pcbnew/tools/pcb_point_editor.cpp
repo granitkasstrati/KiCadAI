@@ -3070,6 +3070,8 @@ private:
                                    ///< again from the live selection.
     bool m_routerActive = false;   ///< A router drag session is carrying the block's copper.
 
+    KIGFX::PREVIEW::CURSOR_TRAIL m_statusTrail;
+
     /// Where each picked handle stood when the gesture began. Every frame is placed from these,
     /// never from the current position, so a long drag cannot drift.
     std::map<PCB_HANDLE_KEY, VECTOR2I> m_origins;
@@ -4349,7 +4351,11 @@ bool BLOCK_DRAG_SESSION::ApplyCursor( const TOOL_EVENT& aEvent )
             // so a DRC warning here would ask the user for a Ctrl they do not need
             bool allowed = routerTool && routerTool->Router()->Settings().AllowDRCViolations();
 
+            VECTOR2I cursorPos = m_editor.m_toolMgr->GetMousePosition();
+
             m_editor.getView()->ClearPreview();
+
+            m_statusTrail.Follow( m_editor.getView()->GetGAL(), cursorPos );
 
             if( !allowed && dragger && dragger->GetForceMarkObstaclesMode( &dragStatus ) && !dragStatus )
             {
@@ -4359,7 +4365,7 @@ bool BLOCK_DRAG_SESSION::ApplyCursor( const TOOL_EVENT& aEvent )
                 ROUTER_STATUS_VIEW_ITEM* statusItem = new ROUTER_STATUS_VIEW_ITEM();
                 statusItem->SetMessage( _( "The move violates DRC." ) );
                 statusItem->SetHint( hint );
-                statusItem->SetPosition( m_editor.m_toolMgr->GetMousePosition() );
+                statusItem->Place( m_editor.getView()->GetGAL(), cursorPos, m_statusTrail );
                 m_editor.getView()->AddToPreview( statusItem );
             }
         }

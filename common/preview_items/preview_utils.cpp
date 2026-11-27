@@ -120,6 +120,79 @@ KIGFX::COLOR4D KIGFX::PREVIEW::GetShadowColor( const KIGFX::COLOR4D& aColor )
 }
 
 
+static constexpr double TRAIL_GAP_PX = 18.0;
+static constexpr double TRAIL_MIN_LEASH_PX = 80.0;
+
+
+/// IU per screen pixel. Absolute value since the matrix is mirrored in a flipped view
+static double screenPixelSize( KIGFX::GAL* aGal )
+{
+    return std::abs( aGal->GetScreenWorldMatrix().GetScale().x );
+}
+
+
+void KIGFX::PREVIEW::CURSOR_TRAIL::Follow( KIGFX::GAL* aGal, const VECTOR2I& aCursorPos )
+{
+    bool     first = !m_haveLastPos;
+    VECTOR2D step;
+
+    if( !first )
+        step = VECTOR2D( aCursorPos - m_lastPos ) / screenPixelSize( aGal );
+
+    m_offset -= step;
+    m_lastPos = aCursorPos;
+    m_haveLastPos = true;
+
+    double stepLength = step.EuclideanNorm();
+
+    if( stepLength > 1e-6 && std::abs( m_offset.x ) < m_half.x && std::abs( m_offset.y ) < m_half.y )
+    {
+        m_offset = -step / stepLength;
+        tighten( true );
+        return;
+    }
+
+    tighten( first );
+}
+
+
+void KIGFX::PREVIEW::CURSOR_TRAIL::SetPanelSize( KIGFX::GAL* aGal, const VECTOR2I& aPanelSize )
+{
+    double pixel = screenPixelSize( aGal );
+    bool   firstPanel = !m_havePanel;
+
+    m_half = VECTOR2D( aPanelSize.x / ( 2.0 * pixel ), aPanelSize.y / ( 2.0 * pixel ) );
+    m_havePanel = true;
+
+    tighten( firstPanel );
+}
+
+
+VECTOR2I KIGFX::PREVIEW::CURSOR_TRAIL::PanelCentre( KIGFX::GAL* aGal ) const
+{
+    VECTOR2D centre = m_offset * screenPixelSize( aGal );
+
+    return VECTOR2I( KiROUND( centre.x ), KiROUND( centre.y ) );
+}
+
+
+void KIGFX::PREVIEW::CURSOR_TRAIL::tighten( bool aStretch )
+{
+    double length = m_offset.EuclideanNorm();
+
+    if( length < 1e-6 )
+        return;
+
+    VECTOR2D direction = m_offset / length;
+
+    double reach = TRAIL_GAP_PX + std::abs( direction.x ) * m_half.x + std::abs( direction.y ) * m_half.y;
+    double leash = std::max( reach, TRAIL_MIN_LEASH_PX );
+
+    if( aStretch || length > leash )
+        m_offset = direction * leash;
+}
+
+
 void KIGFX::PREVIEW::DrawTextNextToCursor( KIGFX::VIEW* aView, const VECTOR2D& aCursorPos,
                                            const VECTOR2D& aTextQuadrant,
                                            const wxArrayString& aStrings,

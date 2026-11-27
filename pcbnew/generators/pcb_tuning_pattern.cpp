@@ -194,6 +194,37 @@ std::vector<int> TUNING_STATUS_VIEW_ITEM::ViewGetLayers() const
 }
 
 
+void TUNING_STATUS_VIEW_ITEM::panelMetrics( KIGFX::GAL* aGal, VECTOR2I& aSize, VECTOR2I& aMargin ) const
+{
+    KIGFX::PREVIEW::TEXT_DIMS headerDims = KIGFX::PREVIEW::GetConstantGlyphHeight( aGal, -2 );
+    KIGFX::PREVIEW::TEXT_DIMS textDims = KIGFX::PREVIEW::GetConstantGlyphHeight( aGal, -1 );
+
+    int glyphWidth = textDims.GlyphSize.x;
+    int scopeLines = m_scopeLine.IsEmpty() ? 0 : 1;
+    int valueLines = 1 + ( m_hasSignalValue ? 1 : 0 );
+    int totalLines = scopeLines + 1 + valueLines;
+
+    aMargin = VECTOR2I( KiROUND( glyphWidth * 0.4 ), glyphWidth );
+    aSize = VECTOR2I( glyphWidth * 38 + aMargin.x * 2,
+                      headerDims.GlyphSize.y * totalLines + textDims.GlyphSize.y * valueLines );
+}
+
+
+void TUNING_STATUS_VIEW_ITEM::Place( KIGFX::GAL* aGal, const VECTOR2I& aCursorPos,
+                                     KIGFX::PREVIEW::CURSOR_TRAIL& aTrail )
+{
+    VECTOR2I size;
+    VECTOR2I margin;
+
+    panelMetrics( aGal, size, margin );
+
+    aTrail.SetPanelSize( aGal, size + margin * 2 );
+
+    m_trail = aTrail;
+    SetPosition( aCursorPos );
+}
+
+
 void TUNING_STATUS_VIEW_ITEM::ViewDraw( int aLayer, KIGFX::VIEW* aView ) const
 {
     KIGFX::GAL* gal = aView->GetGAL();
@@ -210,14 +241,13 @@ void TUNING_STATUS_VIEW_ITEM::ViewDraw( int aLayer, KIGFX::VIEW* aView ) const
     TEXT_ATTRIBUTES           textAttrs;
 
     int      glyphWidth = textDims.GlyphSize.x;
-    VECTOR2I margin( KiROUND( glyphWidth * 0.4 ), glyphWidth );
-    int scopeLines = m_scopeLine.IsEmpty() ? 0 : 1;
-    int valueLines = 1 + ( m_hasSignalValue ? 1 : 0 );
-    int totalHeaderLines = scopeLines + 1;
-    int totalLines = totalHeaderLines + valueLines;
-    VECTOR2I size( glyphWidth * 38 + margin.x * 2,
-                   headerDims.GlyphSize.y * totalLines + textDims.GlyphSize.y * valueLines );
-    VECTOR2I offset( margin.x * 2, -( size.y + margin.y * 2 ) );
+    int      scopeLines = m_scopeLine.IsEmpty() ? 0 : 1;
+    VECTOR2I size;
+    VECTOR2I margin;
+
+    panelMetrics( gal, size, margin );
+
+    VECTOR2I offset = m_trail.PanelCentre( gal ) - size / 2;
 
     if( drawingDropShadows )
     {
@@ -2621,7 +2651,10 @@ std::vector<EDA_ITEM*> PCB_TUNING_PATTERN::GetPreviewItems( GENERATOR_TOOL* aToo
         }
         statusItem->SetNetAndSignalValues( netStr, sigStr, hasSignal );
 
-        statusItem->SetPosition( aFrame->GetToolManager()->GetMousePosition() );
+        VECTOR2I cursorPos = aFrame->GetToolManager()->GetMousePosition();
+
+        aTool->StatusTrail().Follow( view->GetGAL(), cursorPos );
+        statusItem->Place( view->GetGAL(), cursorPos, aTool->StatusTrail() );
         previewItems.push_back( statusItem );
     }
 
