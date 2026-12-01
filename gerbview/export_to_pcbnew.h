@@ -64,6 +64,17 @@ class GERBER_FILE_IMAGE_LIST;
 class wxWindow;
 
 
+/// Board file version with the current layer id numbering, and the copper layer count it tops out at.
+#define GBR_EXPORT_BOARD_FILE_VERSION 20240928
+#define GBR_EXPORT_BOARD_FILE_MAX_CU 32
+
+/// First board file version that holds up to MAX_CU_LAYERS copper layers: the
+/// "Support 64 copper layers" entry in the version history kept in
+/// pcbnew/pcb_io/kicad_sexpr/pcb_io_kicad_sexpr.h.  GerbView writes this version for such
+/// boards and does not follow later entries in that history.
+#define GBR_EXPORT_BOARD_FILE_VERSION_64_CU 20261218
+
+
 /**
  * A helper class to export a Gerber set of files to Pcbnew.
  */
