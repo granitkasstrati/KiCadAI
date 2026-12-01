@@ -21,6 +21,7 @@
 #include <pcbnew_utils/board_file_utils.h>
 
 #include <board.h>
+#include <io/kicad/legacy_format.h>
 #include <jobs/job_export_pcb_gerbers.h>
 #include <json_common.h>
 #include <pcb_plotter.h>
@@ -62,32 +63,35 @@ BOOST_AUTO_TEST_CASE( AllCopperLayersSurviveSmallerBoard )
     std::unique_ptr<BOARD> fourLayer = loadBoard( "issue22536.kicad_pcb" );
     BOOST_REQUIRE( twoLayer && fourLayer );
 
-    // Older plot job dialogs wrote every copper layer and no all_copper_layers key
-    nlohmann::json legacy;
+    // Older plot job dialogs wrote all 32 legacy copper layers and no all_copper_layers key
+    for( const LSET& legacyCopper : { LSET::AllCuMask( KICAD_FORMAT::LEGACY::MAX_COPPER_LAYERS ), LSET::AllCuMask() } )
     {
-        JOB_EXPORT_PCB_GERBERS job;
-        LSET layers = LSET::AllCuMask() | LSET( { F_Mask, B_Mask, Edge_Cuts } );
-        job.m_plotLayerSequence = layers.SeqStackupForPlotting();
-        job.ToJson( legacy );
-        legacy.erase( "all_copper_layers" );
+        nlohmann::json legacy;
+        {
+            JOB_EXPORT_PCB_GERBERS job;
+            LSET                   layers = legacyCopper | LSET( { F_Mask, B_Mask, Edge_Cuts } );
+            job.m_plotLayerSequence = layers.SeqStackupForPlotting();
+            job.ToJson( legacy );
+            legacy.erase( "all_copper_layers" );
+        }
+
+        JOB_EXPORT_PCB_GERBERS gerberJob;
+        gerberJob.FromJson( legacy );
+        gerberJob.m_plotLayerSequence = PCB_PLOTTER::DialogLayerSelection( LSET( gerberJob.m_plotLayerSequence ),
+                                                                           twoLayer->GetEnabledLayers(), true )
+                                                .SeqStackupForPlotting();
+
+        nlohmann::json saved;
+        gerberJob.ToJson( saved );
+
+        JOB_EXPORT_PCB_GERBERS reloaded;
+        reloaded.FromJson( saved );
+
+        LSET plotted = LSET( reloaded.ResolvePlotLayers( fourLayer->GetEnabledLayers() ) );
+        LSET fourLayerCopper = fourLayer->GetEnabledLayers() & LSET::AllCuMask();
+
+        BOOST_CHECK_EQUAL( ( plotted & LSET::AllCuMask() ).FmtHex(), fourLayerCopper.FmtHex() );
     }
-
-    JOB_EXPORT_PCB_GERBERS gerberJob;
-    gerberJob.FromJson( legacy );
-    gerberJob.m_plotLayerSequence = PCB_PLOTTER::DialogLayerSelection( LSET( gerberJob.m_plotLayerSequence ),
-                                                                       twoLayer->GetEnabledLayers(), true )
-                                            .SeqStackupForPlotting();
-
-    nlohmann::json saved;
-    gerberJob.ToJson( saved );
-
-    JOB_EXPORT_PCB_GERBERS reloaded;
-    reloaded.FromJson( saved );
-
-    LSET plotted = LSET( reloaded.ResolvePlotLayers( fourLayer->GetEnabledLayers() ) );
-    LSET fourLayerCopper = fourLayer->GetEnabledLayers() & LSET::AllCuMask();
-
-    BOOST_CHECK_EQUAL( ( plotted & LSET::AllCuMask() ).FmtHex(), fourLayerCopper.FmtHex() );
 }
 
 

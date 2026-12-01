@@ -17,6 +17,7 @@
  * along with this program.  If not, see <https://www.gnu.org/licenses/>.
  */
 
+#include <io/kicad/legacy_format.h>
 #include <jobs/job_export_pcb_plot.h>
 
 NLOHMANN_JSON_SERIALIZE_ENUM( DRILL_MARKS,
@@ -120,7 +121,10 @@ void JOB_EXPORT_PCB_PLOT::FromJson( const nlohmann::json& aJson )
     // Older plot job dialogs stored every copper layer the board lacked, so a list holding all of
     // them meant every copper layer
     if( !aJson.contains( "all_copper_layers" ) )
-        m_plotAllCopperLayers = LSET( m_plotLayerSequence ).ContainsAll( LSET::AllCuMask() );
+    {
+        m_plotAllCopperLayers =
+                LSET( m_plotLayerSequence ).ContainsAll( LSET::AllCuMask( KICAD_FORMAT::LEGACY::MAX_COPPER_LAYERS ) );
+    }
 }
 
 

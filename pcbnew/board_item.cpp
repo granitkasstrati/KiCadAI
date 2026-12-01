@@ -224,7 +224,7 @@ int BOARD_ITEM::BoardCopperLayerCount() const
     if( board )
         return board->GetCopperLayerCount();
 
-    return 32;
+    return MAX_CU_LAYERS;
 }
 
 

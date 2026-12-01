@@ -282,9 +282,12 @@ struct BACKDRILL_TEST_FIXTURE
 
 BOOST_AUTO_TEST_CASE( StepExporterBackdrillSpanUsesCopperOrder )
 {
-    // A span from B_Cu up to In24_Cu covers In30_Cu but not In23_Cu
+    // A span from B_Cu up to In24_Cu covers In30_Cu but not In23_Cu,
+    // and with 64 copper layers B_Cu up to In40_Cu covers In62_Cu but not In39_Cu.
     BOOST_CHECK( !STEP_BACKDRILL_TEST_FIXTURE::isLayerInBackdrillSpan( In23_Cu, B_Cu, In24_Cu ) );
     BOOST_CHECK( STEP_BACKDRILL_TEST_FIXTURE::isLayerInBackdrillSpan( In30_Cu, B_Cu, In24_Cu ) );
+    BOOST_CHECK( !STEP_BACKDRILL_TEST_FIXTURE::isLayerInBackdrillSpan( In39_Cu, B_Cu, In40_Cu ) );
+    BOOST_CHECK( STEP_BACKDRILL_TEST_FIXTURE::isLayerInBackdrillSpan( In62_Cu, B_Cu, In40_Cu ) );
 }
 
 
