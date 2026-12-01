@@ -22,17 +22,27 @@
  * Test suite for import of EasyEDA standard-format boards.
  */
 
+#include <pcbnew_utils/board_file_utils.h>
 #include <pcbnew_utils/board_test_utils.h>
+#include <qa_utils/file_utils.h>
 #include <qa_utils/wx_utils/unit_test_utils.h>
 
 #include <pcbnew/pcb_io/easyeda/pcb_io_easyeda_parser.h>
+#include <pcbnew/pcb_io/easyeda/pcb_io_easyeda_plugin.h>
 #include <pcbnew/pcb_io/pcb_io.h>
 #include <pcbnew/pcb_io/pcb_io_mgr.h>
 
 #include <board.h>
 #include <board_design_settings.h>
+#include <layer_ids.h>
 #include <netclass.h>
 #include <project/net_settings.h>
+
+#include <json_common.h>
+
+#include <fstream>
+#include <memory>
+#include <string>
 
 
 struct EASYEDA_IMPORT_FIXTURE
@@ -108,6 +118,48 @@ BOOST_AUTO_TEST_CASE( OddCopperLayerCountReloads )
     }
 
     std::filesystem::remove( path );
+}
+
+
+BOOST_AUTO_TEST_CASE( RealFixturePreservesFinalInnerLayerNames )
+{
+    const std::string sourcePath =
+            KI_TEST::GetPcbnewTestDataDir() + "plugins/easyeda/PCB_USBMETER-PD QC修改版_2023-09-02.json";
+    std::ifstream source( sourcePath, std::ios::binary );
+    BOOST_REQUIRE( source.is_open() );
+
+    nlohmann::json document = nlohmann::json::parse( source );
+    auto&          layers = document.at( "layers" );
+
+    // The fixture has all 32 inner layer records but enables only Inner1 and Inner2
+    for( auto& layer : layers )
+    {
+        std::string& record = layer.get_ref<std::string&>();
+
+        if( record.find( "~Inner" ) == std::string::npos )
+            continue;
+
+        static const std::string disabledFields = "~false~false~false~";
+        size_t                   disabled = record.find( disabledFields );
+
+        if( disabled != std::string::npos )
+            record.replace( disabled, disabledFields.size(), "~true~false~true~" );
+    }
+
+    KI_TEST::SCOPED_TEMP_DIR    tempDir( "kicad_qa_easyeda_layers" );
+    const std::filesystem::path tempFile = tempDir.Path() / "all_inner_layers.json";
+    std::ofstream               output( tempFile, std::ios::binary );
+    BOOST_REQUIRE( output.is_open() );
+    output << document;
+    BOOST_REQUIRE( output.good() );
+    output.close();
+
+    PCB_IO_EASYEDA         plugin;
+    std::unique_ptr<BOARD> board = plugin.LoadBoard( wxString( tempFile.wstring() ) );
+
+    BOOST_CHECK_EQUAL( board->GetCopperLayerCount(), 34 );
+    BOOST_CHECK_EQUAL( board->GetLayerName( In31_Cu ), wxString( "Inner31" ) );
+    BOOST_CHECK_EQUAL( board->GetLayerName( In32_Cu ), wxString( "Inner32" ) );
 }
 
 

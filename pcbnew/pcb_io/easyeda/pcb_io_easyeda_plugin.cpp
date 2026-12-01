@@ -167,27 +167,20 @@ void PCB_IO_EASYEDA::loadBoard( const wxString& aFileName, BOARD& aBoard, bool a
 
         EASYEDA::DOCUMENT_PCB pcbDoc = js.get<EASYEDA::DOCUMENT_PCB>();
 
-        // LayerToKi maps only Inner1..Inner30 to copper, so Inner31 and Inner32 cannot grow the stack
-        const int innerStart = 21;
-        const int innerEnd = 50;
-
-        int                              maxLayer = innerStart;
+        int                              copperCount = 2;
         std::map<PCB_LAYER_ID, wxString> layerNames;
 
         for( const wxString& layerLine : pcbDoc.layers )
         {
             wxArrayString parts = wxSplit( layerLine, '~', '\0' );
-            int           layerId = wxAtoi( parts[0] );
-            wxString      layerName = parts[1];
+            PCB_LAYER_ID  layer = parser.LayerToKi( parts[0] );
             bool          enabled = parts[5] != wxS( "false" );
 
-            if( layerId >= innerStart && layerId <= innerEnd && enabled )
-                maxLayer = std::max( maxLayer, layerId + 1 );
+            if( enabled && IsInnerCopperLayer( layer ) )
+                copperCount = std::max( copperCount, int( CopperLayerToOrdinal( layer ) ) + 2 );
 
-            layerNames[parser.LayerToKi( parts[0] )] = layerName;
+            layerNames[layer] = parts[1];
         }
-
-        int copperCount = 2 + maxLayer - innerStart;
 
         // Boards need an even copper count, so an odd stackup gets an empty inner layer
         m_board->SetCopperLayerCount( copperCount + copperCount % 2 );

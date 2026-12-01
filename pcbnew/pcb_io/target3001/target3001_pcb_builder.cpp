@@ -407,17 +407,18 @@ void TARGET3001_PCB_BUILDER::buildLayerMap()
 
     m_board->SetCopperLayerCount( copperCount );
 
+    const size_t bottomIndex = bottom.empty() ? copperCount - 1 : m_copperStack.size() - 1;
+
     for( size_t i = 0; i < m_copperStack.size(); i++ )
     {
         PCB_LAYER_ID id;
 
-        // A board with only bottom copper keeps it on the bottom
-        if( i + 1 == m_copperStack.size() && !bottom.empty() )
+        if( i == bottomIndex )
             id = B_Cu;
         else if( i == 0 )
             id = F_Cu;
         else
-            id = BoardLayerFromLegacyId( int( i ) );
+            id = InnerCopperLayer( int( i ) );
 
         m_layerMap[m_copperStack[i]] = id;
     }

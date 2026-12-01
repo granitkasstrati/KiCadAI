@@ -50,6 +50,7 @@ public:
     ~PCB_IO_EASYEDAPRO_PARSER();
 
     PCB_LAYER_ID LayerToKi( int aLayer );
+    PCB_LAYER_ID EnableLayer( BOARD* aBoard, int aLayer );
 
     template <typename T>
     static T ScaleSize( T aValue )

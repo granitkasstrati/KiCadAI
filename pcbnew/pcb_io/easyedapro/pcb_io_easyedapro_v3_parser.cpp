@@ -977,16 +977,10 @@ void PCB_IO_EASYEDAPRO_V3_PARSER::ParseBoard( BOARD* aBoard, const nlohmann::jso
             if( layer < 0 )
                 continue;
 
-            PCB_LAYER_ID klayer = m_v2Parser.LayerToKi( layer );
-
-            bool     use = V3GetBool( row.inner, "use", true );
-            wxString layerName = V3GetString( row.inner, "layerName" );
-
-            if( use )
+            if( V3GetBool( row.inner, "use", true ) )
             {
-                LSET blayers = aBoard->GetEnabledLayers();
-                blayers.set( klayer );
-                aBoard->SetEnabledLayers( blayers );
+                PCB_LAYER_ID klayer = m_v2Parser.EnableLayer( aBoard, layer );
+                wxString     layerName = V3GetString( row.inner, "layerName" );
 
                 if( !layerName.IsEmpty() )
                     aBoard->SetLayerName( klayer, layerName );
