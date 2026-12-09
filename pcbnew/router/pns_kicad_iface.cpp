@@ -1067,7 +1067,9 @@ int PNS_PCBNEW_RULE_RESOLVER::Clearance( const PNS::ITEM* aA, const PNS::ITEM* a
 }
 
 
-bool PNS_KICAD_IFACE_BASE::inheritTrackWidthAndDpGap( PNS::ITEM* aItem, const VECTOR2I& aStartPosition, int* aInheritedWidth, int *aInheritedGap )
+bool PNS_KICAD_IFACE_BASE::inheritTrackWidthAndDpGap( PNS::ITEM* aItem, const VECTOR2I& aStartPosition,
+                                                      int aLayer, int* aInheritedWidth,
+                                                      int* aInheritedGap )
 {
     VECTOR2I p;
 
@@ -1135,7 +1137,7 @@ bool PNS_KICAD_IFACE_BASE::inheritTrackWidthAndDpGap( PNS::ITEM* aItem, const VE
 
         for( PNS::ITEM* item : linkedSegs.Items() )
         {
-            if( item->Layer() != m_startLayer )
+            if( item->Layer() != aLayer )
                 continue;
 
             PNS::LINKED_ITEM* li = static_cast<PNS::LINKED_ITEM*>( item );
@@ -1181,7 +1183,7 @@ bool PNS_KICAD_IFACE_BASE::inheritTrackWidthAndDpGap( PNS::ITEM* aItem, const VE
         {
             min_all_layers = std::min( w, min_all_layers );
 
-            if( item->Layer() == m_startLayer )
+            if( item->Layer() == aLayer )
                 min_current_layer = std::min( w, min_current_layer );
         }
     }
@@ -1199,46 +1201,58 @@ bool PNS_KICAD_IFACE_BASE::inheritTrackWidthAndDpGap( PNS::ITEM* aItem, const VE
 
 
 bool PNS_KICAD_IFACE_BASE::ImportSizes( PNS::SIZES_SETTINGS& aSizes, PNS::ITEM* aStartItem,
-                                        PNS::NET_HANDLE aNet, VECTOR2D aStartPosition )
+                                        int aLayer, PNS::NET_HANDLE aNet, VECTOR2D aStartPosition )
 {
     BOARD_DESIGN_SETTINGS& bds = m_board->GetDesignSettings();
     PNS::CONSTRAINT        constraint;
 
-    if( aStartItem && m_startLayer < 0 )
-        m_startLayer = aStartItem->Layer();
+    VECTOR2I pos( aStartPosition.x, aStartPosition.y );
+
+    if( aStartItem )
+    {
+        if( aLayer < 0 )
+            aLayer = aStartItem->Layer();
+
+        if( aNet == nullptr )
+            aNet = aStartItem->Net();
+
+        int anchor = 0;
+
+        if( aStartItem->Kind() == PNS::ITEM::SEGMENT_T
+            && pos.Distance( aStartItem->Anchor( 1 ) ) < pos.Distance( aStartItem->Anchor( 0 ) ) )
+        {
+            anchor = 1;
+        }
+
+        pos = aStartItem->Anchor( anchor );
+    }
+
+    if( aLayer < 0 )
+        return false;
 
     aSizes.SetClearance( bds.m_MinClearance );
     aSizes.SetMinClearance( bds.m_MinClearance );
     aSizes.SetClearanceSource( _( "board minimum clearance" ) );
 
-    int      startAnchor = 0;
-    VECTOR2I startPosInt( aStartPosition.x, aStartPosition.y );
+    PNS::NET_HANDLE coupledNet = aNet == nullptr ? nullptr : m_ruleResolver->DpCoupledNet( aNet );
 
-    if( aStartItem && aStartItem->Kind() == PNS::ITEM::SEGMENT_T )
+    PNS::SEGMENT dummyTrack;
+    dummyTrack.SetEnds( pos, pos );
+    dummyTrack.SetLayer( aLayer );
+    dummyTrack.SetNet( static_cast<NETINFO_ITEM*>( aNet ) );
+
+    PNS::SEGMENT coupledTrack;
+    coupledTrack.SetEnds( pos, pos );
+    coupledTrack.SetLayer( aLayer );
+    coupledTrack.SetNet( static_cast<NETINFO_ITEM*>( coupledNet ) );
+
+    if( m_ruleResolver->QueryConstraint( PNS::CONSTRAINT_TYPE::CT_CLEARANCE, &dummyTrack, nullptr,
+                                         aLayer, &constraint ) )
     {
-        // Find the start anchor which is closest to the start mouse location
-        double anchor0Distance = startPosInt.Distance( aStartItem->Anchor( 0 ) );
-        double anchor1Distance = startPosInt.Distance( aStartItem->Anchor( 1 ) );
-
-        if( anchor1Distance < anchor0Distance )
-            startAnchor = 1;
-    }
-
-    if( aStartItem )
-    {
-        PNS::SEGMENT dummyTrack;
-        dummyTrack.SetEnds( aStartItem->Anchor( startAnchor ), aStartItem->Anchor( startAnchor ) );
-        dummyTrack.SetLayer( m_startLayer );
-        dummyTrack.SetNet( static_cast<NETINFO_ITEM*>( aStartItem->Net() ) );
-
-        if( m_ruleResolver->QueryConstraint( PNS::CONSTRAINT_TYPE::CT_CLEARANCE, &dummyTrack, nullptr,
-                                             m_startLayer, &constraint ) )
+        if( constraint.m_Value.Min() >= bds.m_MinClearance )
         {
-            if( constraint.m_Value.Min() >= bds.m_MinClearance )
-            {
-                aSizes.SetClearance( constraint.m_Value.Min() );
-                aSizes.SetClearanceSource( constraint.m_RuleName );
-            }
+            aSizes.SetClearance( constraint.m_Value.Min() );
+            aSizes.SetClearanceSource( constraint.m_RuleName );
         }
     }
 
@@ -1248,21 +1262,16 @@ bool PNS_KICAD_IFACE_BASE::ImportSizes( PNS::SIZES_SETTINGS& aSizes, PNS::ITEM* 
 
     if( bds.m_UseConnectedTrackWidth && !bds.m_TempOverrideTrackWidth && aStartItem != nullptr )
     {
-        found = inheritTrackWidthAndDpGap( aStartItem, aStartPosition, &trackWidth, nullptr );
+        found = inheritTrackWidthAndDpGap( aStartItem, aStartPosition, aLayer, &trackWidth, nullptr );
 
         if( found )
             aSizes.SetWidthSource( _( "existing track" ) );
     }
 
-    if( !found && bds.UseNetClassTrack() && aStartItem )
+    if( !found && bds.UseNetClassTrack() )
     {
-        PNS::SEGMENT dummyTrack;
-        dummyTrack.SetEnds( aStartItem->Anchor( startAnchor ), aStartItem->Anchor( startAnchor ) );
-        dummyTrack.SetLayer( m_startLayer );
-        dummyTrack.SetNet( static_cast<NETINFO_ITEM*>( aStartItem->Net() ) );
-
         if( m_ruleResolver->QueryConstraint( PNS::CONSTRAINT_TYPE::CT_WIDTH, &dummyTrack, nullptr,
-                                             m_startLayer, &constraint ) )
+                                             aLayer, &constraint ) )
         {
             trackWidth = std::max( trackWidth, constraint.m_Value.PinnedOpt() );
             found = true;
@@ -1290,23 +1299,20 @@ bool PNS_KICAD_IFACE_BASE::ImportSizes( PNS::SIZES_SETTINGS& aSizes, PNS::ITEM* 
     int viaDrill = bds.m_MinThroughDrill;
 
     PNS::VIA dummyVia, coupledVia;
+    dummyVia.SetPos( pos );
+    dummyVia.SetNet( aNet );
+    coupledVia.SetPos( pos );
 
-    if( aStartItem )
-    {
-        dummyVia.SetNet( aStartItem->Net() );
-        coupledVia.SetNet( m_ruleResolver->DpCoupledNet( aStartItem->Net() ) );
-    }
-
-    if( bds.UseNetClassVia() && aStartItem )   // netclass value
+    if( bds.UseNetClassVia() )   // netclass value
     {
         if( m_ruleResolver->QueryConstraint( PNS::CONSTRAINT_TYPE::CT_VIA_DIAMETER, &dummyVia, nullptr,
-                                             m_startLayer, &constraint ) )
+                                             aLayer, &constraint ) )
         {
             viaDiameter = std::max( viaDiameter, constraint.m_Value.PinnedOpt() );
         }
 
         if( m_ruleResolver->QueryConstraint( PNS::CONSTRAINT_TYPE::CT_VIA_HOLE, &dummyVia, nullptr,
-                                             m_startLayer, &constraint ) )
+                                             aLayer, &constraint ) )
         {
             viaDrill = std::max( viaDrill, constraint.m_Value.PinnedOpt() );
         }
@@ -1323,6 +1329,7 @@ bool PNS_KICAD_IFACE_BASE::ImportSizes( PNS::SIZES_SETTINGS& aSizes, PNS::ITEM* 
     int diffPairWidth = bds.m_TrackMinWidth;
     int diffPairGap = bds.m_MinClearance;
     int diffPairViaGap = bds.m_MinClearance;
+    coupledVia.SetNet( coupledNet );
 
     aSizes.SetDiffPairWidthSource( _( "board minimum track width" ) );
     aSizes.SetDiffPairGapSource( _( "board minimum clearance" ) );
@@ -1331,26 +1338,16 @@ bool PNS_KICAD_IFACE_BASE::ImportSizes( PNS::SIZES_SETTINGS& aSizes, PNS::ITEM* 
 
     // First try to pick up diff pair width from starting track, if enabled
     if( bds.m_UseConnectedTrackWidth && aStartItem )
-        found = inheritTrackWidthAndDpGap( aStartItem, aStartPosition, &diffPairWidth, &diffPairGap );
+    {
+        found = inheritTrackWidthAndDpGap( aStartItem, aStartPosition, aLayer, &diffPairWidth, &diffPairGap );
+    }
 
     // Next, pick up gap from netclass, and width also if we didn't get a starting width above
-    if( bds.UseNetClassDiffPair() && aStartItem )
+    if( bds.UseNetClassDiffPair() && aNet )
     {
-        PNS::NET_HANDLE coupledNet = m_ruleResolver->DpCoupledNet( aStartItem->Net() );
-
-        PNS::SEGMENT dummyTrack;
-        dummyTrack.SetEnds( aStartItem->Anchor( 0 ), aStartItem->Anchor( 0 ) );
-        dummyTrack.SetLayer( m_startLayer );
-        dummyTrack.SetNet( static_cast<NETINFO_ITEM*>( aStartItem->Net() ) );
-
-        PNS::SEGMENT coupledTrack;
-        coupledTrack.SetEnds( aStartItem->Anchor( 0 ), aStartItem->Anchor( 0 ) );
-        coupledTrack.SetLayer( m_startLayer );
-        coupledTrack.SetNet( static_cast<NETINFO_ITEM*>( coupledNet ) );
-
         if( !found
             && m_ruleResolver->QueryConstraint( PNS::CONSTRAINT_TYPE::CT_WIDTH, &dummyTrack, &coupledTrack,
-                                                m_startLayer, &constraint ) )
+                                                aLayer, &constraint ) )
         {
             diffPairWidth = std::max( diffPairWidth, constraint.m_Value.Opt() );
 
@@ -1358,8 +1355,8 @@ bool PNS_KICAD_IFACE_BASE::ImportSizes( PNS::SIZES_SETTINGS& aSizes, PNS::ITEM* 
                 aSizes.SetDiffPairWidthSource( constraint.m_RuleName );
         }
 
-        if( m_ruleResolver->QueryConstraint( PNS::CONSTRAINT_TYPE::CT_DIFF_PAIR_GAP, &dummyTrack, &coupledTrack,
-                                             m_startLayer, &constraint ) )
+        if( m_ruleResolver->QueryConstraint( PNS::CONSTRAINT_TYPE::CT_DIFF_PAIR_GAP, &dummyTrack,
+                                             &coupledTrack, aLayer, &constraint ) )
         {
             diffPairGap = std::max( diffPairGap, constraint.m_Value.PinnedOpt() );
             diffPairViaGap = std::max( diffPairViaGap, constraint.m_Value.PinnedOpt() );
@@ -1679,7 +1676,6 @@ PNS_KICAD_IFACE_BASE::PNS_KICAD_IFACE_BASE()
     m_board = nullptr;
     m_world = nullptr;
     m_debugDecorator = nullptr;
-    m_startLayer = -1;
 }
 
 
@@ -3406,12 +3402,6 @@ bool PNS_KICAD_IFACE_BASE::TouchesCopperZone( const PNS::ITEM* aItem ) const
     }
 
     return false;
-}
-
-
-void PNS_KICAD_IFACE_BASE::SetStartLayerFromPCBNew( PCB_LAYER_ID aLayer )
-{
-    m_startLayer = GetPNSLayerFromBoardLayer( aLayer );
 }
 
 

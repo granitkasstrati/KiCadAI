@@ -1718,6 +1718,7 @@ int ROUTER_TOOL::handleLayerSwitch( const TOOL_EVENT& aEvent, bool aForceVia )
     if( bds.UseNetClassVia() || viaType == VIATYPE::MICROVIA )
     {
         PCB_VIA dummyVia( board() );
+        dummyVia.SetFlags( ROUTER_TRANSIENT );
         dummyVia.SetViaType( viaType );
         dummyVia.SetLayerPair( currentLayer, targetLayer );
 
@@ -1806,10 +1807,8 @@ bool ROUTER_TOOL::prepareInteractive( VECTOR2D aStartPosition )
 
     PNS::SIZES_SETTINGS sizes( m_router->Sizes() );
 
-    m_iface->SetStartLayerFromPCBNew( pcbLayer );
-
     frame()->GetBoard()->GetDesignSettings().m_TempOverrideTrackWidth = false;
-    m_iface->ImportSizes( sizes, m_startItem, nullptr, aStartPosition );
+    m_iface->ImportSizes( sizes, m_startItem, pnsLayer, nullptr, aStartPosition );
     sizes.AddLayerPair( m_iface->GetPNSLayerFromBoardLayer( frame()->GetScreen()->m_Route_Layer_TOP ),
                         m_iface->GetPNSLayerFromBoardLayer( frame()->GetScreen()->m_Route_Layer_BOTTOM ) );
 
@@ -2374,7 +2373,7 @@ int ROUTER_TOOL::RouteSelected( const TOOL_EVENT& aEvent )
                 m_iface->SetCommitFlags( APPEND_UNDO );
 
             // Start interactive routing. Will automatically finish if possible.
-            performRouting( VECTOR2D() );
+            performRouting( m_startSnapPoint );
 
             if( m_cancelled )
                 break;
@@ -2784,11 +2783,15 @@ int ROUTER_TOOL::MainLoop( const TOOL_EVENT& aEvent )
         }
         else if( evt->Action() == TA_UNDO_REDO_PRE )
         {
+            m_startItem = nullptr;
+            m_endItem = nullptr;
             m_router->ClearWorld();
         }
         else if( evt->Action() == TA_UNDO_REDO_POST
                  || ( evt->Action() == TA_MODEL_CHANGE && !isWorldInSync() ) )
         {
+            m_startItem = nullptr;
+            m_endItem = nullptr;
             m_router->SyncWorld();
         }
         else if( evt->IsMotion() || evt->IsAction( &ACTIONS::refreshPreview ) )
@@ -3840,10 +3843,11 @@ int ROUTER_TOOL::CustomTrackWidthDialog( const TOOL_EVENT& aEvent )
 
 int ROUTER_TOOL::onTrackViaSizeChanged( const TOOL_EVENT& aEvent )
 {
-    PNS::SIZES_SETTINGS sizes( m_router->Sizes() );
+    PNS::SIZES_SETTINGS                sizes( m_router->Sizes() );
+    const std::vector<PNS::NET_HANDLE> nets = m_router->GetCurrentNets();
 
-    if( !m_router->GetCurrentNets().empty() )
-        m_iface->ImportSizes( sizes, m_startItem, m_router->GetCurrentNets()[0], VECTOR2D() );
+    if( !nets.empty() )
+        m_iface->ImportSizes( sizes, nullptr, m_router->GetCurrentLayer(), nets[0], m_endSnapPoint );
 
     m_router->UpdateSizes( sizes );
 
