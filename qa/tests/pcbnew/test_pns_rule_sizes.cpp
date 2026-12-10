@@ -31,7 +31,8 @@
 
 
 // via_stack_track_width.kicad_dru holds zdiff_100R_outer and zdiff_100R_inner, which hold a
-// differential pair at a different width and gap on an outer layer than on an inner one.
+// differential pair at a different width and gap on an outer layer than on an inner one, and
+// dp_via_clearance_outer and dp_via_clearance_inner for the gap between the pair's vias.
 struct PNS_RULE_SIZES_FIXTURE
 {
     PNS_RULE_SIZES_FIXTURE()
@@ -79,4 +80,11 @@ BOOST_FIXTURE_TEST_CASE( RuleSizesFollowTheLayer, PNS_RULE_SIZES_FIXTURE )
     // The source is a translated display string, so only the rule name in it is pinned
     BOOST_CHECK( outer.GetWidthSource().Contains( wxS( "zdiff_100R_outer" ) ) );
     BOOST_CHECK( inner.GetWidthSource().Contains( wxS( "zdiff_100R_inner" ) ) );
+}
+
+
+BOOST_FIXTURE_TEST_CASE( DpViaGapFollowsClearanceRule, PNS_RULE_SIZES_FIXTURE )
+{
+    BOOST_CHECK_EQUAL( Resolve( F_Cu ).EffectiveDiffPairViaGap(), pcbIUScale.mmToIU( 0.8 ) );
+    BOOST_CHECK_EQUAL( Resolve( In2_Cu ).EffectiveDiffPairViaGap(), pcbIUScale.mmToIU( 0.4 ) );
 }

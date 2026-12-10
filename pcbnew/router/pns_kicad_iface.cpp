@@ -1364,6 +1364,14 @@ bool PNS_KICAD_IFACE_BASE::ImportSizes( PNS::SIZES_SETTINGS& aSizes, PNS::ITEM* 
             if( diffPairGap == constraint.m_Value.Opt() )
                 aSizes.SetDiffPairGapSource( constraint.m_RuleName );
         }
+
+        // The pair's own two vias are never checked against each other, so this gap is the
+        // only place a clearance rule reaches them.
+        if( m_ruleResolver->QueryConstraint( PNS::CONSTRAINT_TYPE::CT_CLEARANCE, &dummyVia, &coupledVia, aLayer,
+                                             &constraint ) )
+        {
+            diffPairViaGap = std::max( diffPairViaGap, constraint.m_Value.Min() );
+        }
     }
     else
     {
