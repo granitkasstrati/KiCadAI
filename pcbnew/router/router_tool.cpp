@@ -1462,6 +1462,7 @@ int ROUTER_TOOL::handleLayerSwitch( const TOOL_EVENT& aEvent, bool aForceVia )
         {
             updateEndItem( aEvent );
             updateSizesAfterRouterEvent( m_iface->GetPNSLayerFromBoardLayer( targetLayer ), m_endSnapPoint );
+            UpdateMessagePanel();
             m_router->Move( m_endSnapPoint, m_endItem );        // refresh
             return 0;
         }
@@ -1967,6 +1968,7 @@ void ROUTER_TOOL::performRouting( VECTOR2D aStartPosition )
             else
             {
                 updateSizesAfterRouterEvent( m_router->GetCurrentLayer(), m_endSnapPoint );
+                UpdateMessagePanel();
             }
 
             // Synchronize the indicated layer
@@ -2738,6 +2740,7 @@ int ROUTER_TOOL::MainLoop( const TOOL_EVENT& aEvent )
             m_router->SwitchLayer( m_iface->GetPNSLayerFromBoardLayer( frame->GetActiveLayer() ) );
             updateStartItem( *evt );
             updateSizesAfterRouterEvent( m_iface->GetPNSLayerFromBoardLayer( frame->GetActiveLayer() ), m_startSnapPoint );
+            UpdateMessagePanel();
         }
         else if( evt->IsKeyPressed() )
         {
