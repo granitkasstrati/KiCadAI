@@ -88,3 +88,17 @@ BOOST_FIXTURE_TEST_CASE( DpViaGapFollowsClearanceRule, PNS_RULE_SIZES_FIXTURE )
     BOOST_CHECK_EQUAL( Resolve( F_Cu ).EffectiveDiffPairViaGap(), pcbIUScale.mmToIU( 0.8 ) );
     BOOST_CHECK_EQUAL( Resolve( In2_Cu ).EffectiveDiffPairViaGap(), pcbIUScale.mmToIU( 0.4 ) );
 }
+
+
+BOOST_FIXTURE_TEST_CASE( MicroviaDiameterFollowsTheViaType, PNS_RULE_SIZES_FIXTURE )
+{
+    NETINFO_ITEM* net = m_board->FindNet( wxS( "/DDR4-PS.CK_P" ) );
+    BOOST_REQUIRE( net );
+
+    PNS::SIZES_SETTINGS sizes( m_router.Sizes() );
+    sizes.SetViaType( VIATYPE::MICROVIA );
+
+    BOOST_REQUIRE( m_iface.ImportSizes( sizes, nullptr, m_iface.GetPNSLayerFromBoardLayer( F_Cu ), net, VECTOR2D() ) );
+
+    BOOST_CHECK_EQUAL( sizes.ViaDiameter(), pcbIUScale.mmToIU( 0.8 ) );
+}

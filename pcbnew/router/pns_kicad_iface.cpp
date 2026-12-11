@@ -551,10 +551,22 @@ BOARD_ITEM* PNS_PCBNEW_RULE_RESOLVER::getBoardItem( const PNS::ITEM* aItem, PCB_
 
     case PNS::ITEM::VIA_T:
     case PNS::ITEM::HOLE_T:
+    {
+        const PNS::ITEM* via = aItem;
+
+        if( via->Kind() == PNS::ITEM::HOLE_T && via->ParentPadVia() )
+            via = via->ParentPadVia();
+
+        if( via->Kind() == PNS::ITEM::VIA_T )
+            m_dummyVias[aIdx].SetViaType( static_cast<const PNS::VIA*>( via )->ViaType() );
+        else
+            m_dummyVias[aIdx].SetViaType( VIATYPE::THROUGH );
+
         m_dummyVias[aIdx].SetLayer( aBoardLayer );
         m_dummyVias[aIdx].SetNet( static_cast<NETINFO_ITEM*>( aItem->Net() ) );
         m_dummyVias[aIdx].SetStart( aItem->Anchor( 0 ) );
         return &m_dummyVias[aIdx];
+    }
 
     case PNS::ITEM::SEGMENT_T:
     case PNS::ITEM::LINE_T:
@@ -1301,7 +1313,9 @@ bool PNS_KICAD_IFACE_BASE::ImportSizes( PNS::SIZES_SETTINGS& aSizes, PNS::ITEM* 
     PNS::VIA dummyVia, coupledVia;
     dummyVia.SetPos( pos );
     dummyVia.SetNet( aNet );
+    dummyVia.SetViaType( aSizes.ViaType() );
     coupledVia.SetPos( pos );
+    coupledVia.SetViaType( aSizes.ViaType() );
 
     if( bds.UseNetClassVia() )   // netclass value
     {

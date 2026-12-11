@@ -1090,107 +1090,11 @@ void ROUTER_TOOL::switchLayerOnViaPlacement()
 // N.B. aTargetLayer is a PNS layer, not a PCB_LAYER_ID
 void ROUTER_TOOL::updateSizesAfterRouterEvent( int aTargetLayer, const VECTOR2I& aPos )
 {
-    std::vector<PNS::NET_HANDLE> nets = m_router->GetCurrentNets();
+    const std::vector<PNS::NET_HANDLE> nets = m_router->GetCurrentNets();
 
-    PNS::SIZES_SETTINGS          sizes     = m_router->Sizes();
-    BOARD_DESIGN_SETTINGS&       bds       = board()->GetDesignSettings();
-    std::shared_ptr<DRC_ENGINE>& drcEngine = bds.m_DRCEngine;
-    DRC_CONSTRAINT               constraint;
-    PCB_LAYER_ID                 targetLayer = m_iface->GetBoardLayerFromPNSLayer( aTargetLayer );
+    PNS::SIZES_SETTINGS sizes( m_router->Sizes() );
 
-    PCB_TRACK dummyTrack( board() );
-    dummyTrack.SetFlags( ROUTER_TRANSIENT );
-    dummyTrack.SetLayer( targetLayer );
-    dummyTrack.SetNet( nets.empty() ? nullptr: static_cast<NETINFO_ITEM*>( nets[0] ) );
-    dummyTrack.SetStart( aPos );
-    dummyTrack.SetEnd( dummyTrack.GetStart() );
-
-    constraint = drcEngine->EvalRules( CLEARANCE_CONSTRAINT, &dummyTrack, nullptr, targetLayer );
-
-    if( constraint.m_Value.Min() >= bds.m_MinClearance )
-    {
-        sizes.SetClearance( constraint.m_Value.Min() );
-        sizes.SetClearanceSource( constraint.GetName() );
-    }
-    else
-    {
-        sizes.SetClearance( bds.m_MinClearance );
-        sizes.SetClearanceSource( _( "board minimum clearance" ) );
-    }
-
-    if( bds.UseNetClassTrack() || !sizes.TrackWidthIsExplicit() )
-    {
-        constraint = drcEngine->EvalRules( TRACK_WIDTH_CONSTRAINT, &dummyTrack, nullptr, targetLayer );
-
-        if( !constraint.IsNull() )
-        {
-            int width = sizes.TrackWidth();
-
-            // Only change the size if we're explicitly using the net class, or we're out of range
-            // for our new constraints. Otherwise, just leave the track width alone so we don't
-            // change for no reason.
-            if( bds.UseNetClassTrack()
-                    || ( width < bds.m_TrackMinWidth )
-                    || ( width < constraint.m_Value.Min() )
-                    || ( width > constraint.m_Value.Max() ) )
-            {
-                sizes.SetTrackWidth( std::max( bds.m_TrackMinWidth, constraint.m_Value.PinnedOpt() ) );
-            }
-
-            if( sizes.TrackWidth() == constraint.m_Value.PinnedOpt() )
-                sizes.SetWidthSource( constraint.GetName() );
-            else if( sizes.TrackWidth() == bds.m_TrackMinWidth )
-                sizes.SetWidthSource( _( "board minimum track width" ) );
-            else
-                sizes.SetWidthSource( _( "existing track" ) );
-        }
-    }
-
-    if( nets.size() >= 2 && ( bds.UseNetClassDiffPair() || !sizes.TrackWidthIsExplicit() ) )
-    {
-        PCB_TRACK dummyTrackB( board() );
-        dummyTrackB.SetFlags( ROUTER_TRANSIENT );
-        dummyTrackB.SetLayer( targetLayer );
-        dummyTrackB.SetNet( static_cast<NETINFO_ITEM*>( nets[1] ) );
-        dummyTrackB.SetStart( aPos );
-        dummyTrackB.SetEnd( dummyTrackB.GetStart() );
-
-        constraint = drcEngine->EvalRules( TRACK_WIDTH_CONSTRAINT, &dummyTrack, &dummyTrackB, targetLayer );
-
-        if( !constraint.IsNull() )
-        {
-            if( bds.UseNetClassDiffPair()
-                    || ( sizes.DiffPairWidth() < bds.m_TrackMinWidth )
-                    || ( sizes.DiffPairWidth() < constraint.m_Value.Min() )
-                    || ( sizes.DiffPairWidth() > constraint.m_Value.Max() ) )
-            {
-                sizes.SetDiffPairWidth( std::max( bds.m_TrackMinWidth, constraint.m_Value.PinnedOpt() ) );
-            }
-
-            if( sizes.DiffPairWidth() == constraint.m_Value.PinnedOpt() )
-                sizes.SetDiffPairWidthSource( constraint.GetName() );
-            else
-                sizes.SetDiffPairWidthSource( _( "board minimum track width" ) );
-        }
-
-        constraint = drcEngine->EvalRules( DIFF_PAIR_GAP_CONSTRAINT, &dummyTrack, &dummyTrackB, targetLayer );
-
-        if( !constraint.IsNull() )
-        {
-            if( bds.UseNetClassDiffPair()
-                    || ( sizes.DiffPairGap() < bds.m_MinClearance )
-                    || ( sizes.DiffPairGap() < constraint.m_Value.Min() )
-                    || ( sizes.DiffPairGap() > constraint.m_Value.Max() ) )
-            {
-                sizes.SetDiffPairGap( std::max( bds.m_MinClearance, constraint.m_Value.PinnedOpt() ) );
-            }
-
-            if( sizes.DiffPairGap() == constraint.m_Value.PinnedOpt() )
-                sizes.SetDiffPairGapSource( constraint.GetName() );
-            else
-                sizes.SetDiffPairGapSource( _( "board minimum clearance" ) );
-        }
-    }
+    m_iface->ImportSizes( sizes, nullptr, aTargetLayer, nets.empty() ? nullptr : nets[0], aPos );
 
     m_router->UpdateSizes( sizes );
 }
@@ -1808,6 +1712,7 @@ bool ROUTER_TOOL::prepareInteractive( VECTOR2D aStartPosition )
     PNS::SIZES_SETTINGS sizes( m_router->Sizes() );
 
     frame()->GetBoard()->GetDesignSettings().m_TempOverrideTrackWidth = false;
+    sizes.SetViaType( VIATYPE::THROUGH );
     m_iface->ImportSizes( sizes, m_startItem, pnsLayer, nullptr, aStartPosition );
     sizes.AddLayerPair( m_iface->GetPNSLayerFromBoardLayer( frame()->GetScreen()->m_Route_Layer_TOP ),
                         m_iface->GetPNSLayerFromBoardLayer( frame()->GetScreen()->m_Route_Layer_BOTTOM ) );
@@ -3843,13 +3748,7 @@ int ROUTER_TOOL::CustomTrackWidthDialog( const TOOL_EVENT& aEvent )
 
 int ROUTER_TOOL::onTrackViaSizeChanged( const TOOL_EVENT& aEvent )
 {
-    PNS::SIZES_SETTINGS                sizes( m_router->Sizes() );
-    const std::vector<PNS::NET_HANDLE> nets = m_router->GetCurrentNets();
-
-    if( !nets.empty() )
-        m_iface->ImportSizes( sizes, nullptr, m_router->GetCurrentLayer(), nets[0], m_endSnapPoint );
-
-    m_router->UpdateSizes( sizes );
+    updateSizesAfterRouterEvent( m_router->GetCurrentLayer(), m_endSnapPoint );
 
     // Changing the track width can affect the placement, so call the
     // move routine without changing the destination

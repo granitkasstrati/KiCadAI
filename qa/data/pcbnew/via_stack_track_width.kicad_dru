@@ -39,6 +39,11 @@
 	(condition  "A.inDiffPair('*')")
 )
 
+(rule "uvia_diameter"
+	(constraint via_diameter (opt 0.8mm) )
+	(condition "A.Via_Type == 'Micro'" )
+)
+
 (rule "dp_via_clearance_outer"
 	(layer outer)
 	(constraint clearance (min 0.8mm) )
