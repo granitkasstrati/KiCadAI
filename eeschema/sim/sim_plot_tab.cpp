@@ -1766,16 +1766,125 @@ mpScaleY* SIM_VIEW::GetAxisBySlot( int aSlot ) const
 }
 
 
+/// Determine whether the frequency sweep in the simulation command is linear.
+/// Parses the ngspice command for the sweep type keyword (LIN, DEC, OCT).
+/// Returns true if the sweep is linear, false if logarithmic or unknown.
+static bool isLinearFrequencySweep( const wxString& aSimCommand )
+{
+    wxString cmd = aSimCommand.Lower().Trim();
+
+    // Check for explicit LIN keyword (e.g. ".ac lin 1000 1e9 1000")
+    if( cmd.StartsWith( wxT( ".ac" ) ) || cmd.StartsWith( wxT( ".noise" ) ) )
+    {
+        wxStringTokenizer tok( cmd, " \t\r\n", wxTOKEN_STRTOK );
+
+        // First token is the command (.ac, .noise)
+        tok.GetNextToken();
+
+        // Second token is the sweep type (LIN, DEC, OCT)
+        wxString sweepType = tok.GetNextToken();
+
+        return sweepType == wxT( "lin" );
+    }
+
+    // .sp and FFT default to logarithmic frequency
+    return false;
+}
+
+
+/// Whether the X-axis for this view should be linear, combining the command-derived
+/// sweep type with the user's optional override from the Plot Setup dialog.
+static bool wantLinearXAxis( SIM_PLOT_TAB* aPlotTab )
+{
+    if( aPlotTab->GetLinearXScale() )
+        return true;
+
+    return isLinearFrequencySweep( aPlotTab->GetSimCommand() );
+}
+
+
+void SIM_VIEW::RebuildXAxis()
+{
+    // Only relevant for frequency-domain plots
+    SIM_TYPE simType = m_plotTab->GetSimType();
+
+    if( simType != ST_AC && simType != ST_SP && simType != ST_NOISE && simType != ST_FFT )
+        return;
+
+    if( !m_axis_x )
+    {
+        // No axis yet; updateAxes() will create it with the right scale
+        updateAxes();
+        return;
+    }
+
+    bool   linear = wantLinearXAxis( m_plotTab );
+    wxString unit = wxT( "Hz" );
+    wxString name = m_axis_x->GetName();
+
+    // Preserve the current data range from the axis
+    double minVal, maxVal;
+    m_axis_x->GetDataRange( minVal, maxVal );
+    bool   rangeSet = ( minVal > 0 && maxVal > minVal );
+
+    // Remove the old axis from the layer list and delete the object
+    DelLayer( m_axis_x, true, false );   // alsoDeleteObject=true, no intermediate refresh
+    m_axis_x = nullptr;
+
+    // Recreate with the correct scale type
+    if( linear )
+        m_axis_x = new LIN_SCALE<mpScaleX>( wxEmptyString, unit, mpALIGN_BOTTOM );
+    else
+        m_axis_x = new LOG_SCALE<mpScaleXLog>( wxEmptyString, unit, mpALIGN_BOTTOM );
+
+    m_axis_x->SetNameAlign( mpALIGN_BOTTOM );
+    m_axis_x->SetName( name );
+
+    if( rangeSet )
+        m_axis_x->SetAxisMinMax( false, minVal, maxVal );
+
+    AddLayer( m_axis_x );   // refreshDisplay=true (default) triggers UpdateAll
+
+    // Re-assign the X scale on every trace plotted on this view; they held
+    // pointers to the old (now deleted) axis object.
+    for( const auto& [name2, trace] : m_plotTab->GetTraces() )
+    {
+        if( !trace || trace->GetView() != this )
+            continue;
+
+        if( trace->GetType() & SPT_POWER )
+            trace->SetScale( m_axis_x, m_axis_y3 );
+        else if( ( trace->GetType() & SPT_AC_PHASE )
+                 || ( ( simType != ST_AC ) && ( trace->GetType() & SPT_CURRENT ) ) )
+            trace->SetScale( m_axis_x, m_axis_y2 );
+        else
+            trace->SetScale( m_axis_x, m_axis_y1 );
+    }
+}
+
+
 void SIM_VIEW::updateAxes( int aNewTraceType )
 {
+    // Determine if the X-axis should be linear or logarithmic for frequency plots
+    bool linearFreq = wantLinearXAxis( m_plotTab );
+
     switch( m_plotTab->GetSimType() )
     {
     case ST_AC:
         if( !m_axis_x )
         {
-            m_axis_x = new LOG_SCALE<mpScaleXLog>( wxEmptyString, wxT( "Hz" ), mpALIGN_BOTTOM );
-            m_axis_x->SetNameAlign( mpALIGN_BOTTOM );
-            AddLayer( m_axis_x );
+            if( linearFreq )
+            {
+                m_axis_x = new LIN_SCALE<mpScaleX>( wxEmptyString, wxT( "Hz" ), mpALIGN_BOTTOM );
+                m_axis_x->SetNameAlign( mpALIGN_BOTTOM );
+                AddLayer( m_axis_x );
+            }
+            else
+            {
+                m_axis_x = new LOG_SCALE<mpScaleXLog>( wxEmptyString, wxT( "Hz" ), mpALIGN_BOTTOM );
+                m_axis_x->SetNameAlign( mpALIGN_BOTTOM );
+                AddLayer( m_axis_x );
+            }
 
             m_axis_y1 = new LIN_SCALE<mpScaleY>( wxEmptyString, wxT( "dB" ), mpALIGN_LEFT );
             m_axis_y1->SetNameAlign( mpALIGN_LEFT );
@@ -1795,9 +1904,18 @@ void SIM_VIEW::updateAxes( int aNewTraceType )
     case ST_SP:
         if( !m_axis_x )
         {
-            m_axis_x = new LOG_SCALE<mpScaleXLog>( wxEmptyString, wxT( "Hz" ), mpALIGN_BOTTOM );
-            m_axis_x->SetNameAlign( mpALIGN_BOTTOM );
-            AddLayer( m_axis_x );
+            if( linearFreq )
+            {
+                m_axis_x = new LIN_SCALE<mpScaleX>( wxEmptyString, wxT( "Hz" ), mpALIGN_BOTTOM );
+                m_axis_x->SetNameAlign( mpALIGN_BOTTOM );
+                AddLayer( m_axis_x );
+            }
+            else
+            {
+                m_axis_x = new LOG_SCALE<mpScaleXLog>( wxEmptyString, wxT( "Hz" ), mpALIGN_BOTTOM );
+                m_axis_x->SetNameAlign( mpALIGN_BOTTOM );
+                AddLayer( m_axis_x );
+            }
 
             m_axis_y1 = new LIN_SCALE<mpScaleY>( wxEmptyString, wxT( "" ), mpALIGN_LEFT );
             m_axis_y1->SetNameAlign( mpALIGN_LEFT );
@@ -1819,9 +1937,18 @@ void SIM_VIEW::updateAxes( int aNewTraceType )
     case ST_NOISE:
         if( !m_axis_x )
         {
-            m_axis_x = new LOG_SCALE<mpScaleXLog>( wxEmptyString, wxT( "Hz" ), mpALIGN_BOTTOM );
-            m_axis_x->SetNameAlign( mpALIGN_BOTTOM );
-            AddLayer( m_axis_x );
+            if( linearFreq )
+            {
+                m_axis_x = new LIN_SCALE<mpScaleX>( wxEmptyString, wxT( "Hz" ), mpALIGN_BOTTOM );
+                m_axis_x->SetNameAlign( mpALIGN_BOTTOM );
+                AddLayer( m_axis_x );
+            }
+            else
+            {
+                m_axis_x = new LOG_SCALE<mpScaleXLog>( wxEmptyString, wxT( "Hz" ), mpALIGN_BOTTOM );
+                m_axis_x->SetNameAlign( mpALIGN_BOTTOM );
+                AddLayer( m_axis_x );
+            }
 
             if( ( aNewTraceType & SPT_CURRENT ) == 0 )
             {
@@ -2585,6 +2712,7 @@ void SIM_VIEW::onSmithMenuCommand( wxCommandEvent& aEvent )
 SIM_PLOT_TAB::SIM_PLOT_TAB( const wxString& aSimCommand, wxWindow* parent ) :
         SIM_TAB( aSimCommand, parent ),
         m_dotted_cp( false ),
+        m_linearX( false ),
         m_traceWidth( 2 ),
         m_syncingXView( false ),
         m_trackCursorEnabled( false ),

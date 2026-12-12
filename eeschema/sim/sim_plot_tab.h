@@ -539,6 +539,10 @@ public:
 
     void EnsureThirdYAxisExists();
 
+    /// Destroy and recreate the X-axis with the correct scale type (linear or log).
+    /// Called when the user toggles the "Linear X scale" option in Plot Setup.
+    void RebuildXAxis();
+
     int calcBottomMargin() const;
 
     /// Left margin used unless the user entered one, and the padding added to the widest Y1 label.
@@ -746,6 +750,21 @@ public:
 
     bool GetDottedSecondary() const { return m_dotted_cp; }
 
+    /// User override for the X-axis scale (true = linear, false = follow command).
+    /// When set, overrides the scale type derived from the ngspice command.
+    void SetLinearXScale( bool aEnable )
+    {
+        m_linearX = aEnable;
+
+        // Rebuild the X-axis on every view
+        for( SIM_VIEW* view : m_views )
+        {
+            view->RebuildXAxis();
+        }
+    }
+
+    bool GetLinearXScale() const { return m_linearX; }
+
     /// Trace pen widths offered by the plot settings dialog.
     static constexpr int MIN_TRACE_WIDTH = 1;
     static constexpr int MAX_TRACE_WIDTH = 4;
@@ -899,6 +918,8 @@ private:
     std::map<wxString, TRACE*>    m_traces;
 
     bool m_dotted_cp;
+
+    bool m_linearX;
 
     int m_traceWidth;
 

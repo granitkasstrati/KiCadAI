@@ -436,7 +436,7 @@ private:
     /**
      * Return X axis for a given simulation type.
      */
-    SIM_TRACE_TYPE getXAxisType( SIM_TYPE aType ) const;
+    SIM_TRACE_TYPE getXAxisType( SIM_TYPE aType, const wxString& aSimCommand = wxEmptyString ) const;
 
     struct MULTI_RUN_STEP;
 

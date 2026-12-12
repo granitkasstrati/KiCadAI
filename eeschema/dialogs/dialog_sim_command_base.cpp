@@ -703,6 +703,10 @@ DIALOG_SIM_COMMAND_BASE::DIALOG_SIM_COMMAND_BASE( wxWindow* parent, wxWindowID i
 
 	m_axisScalesSizer = new wxStaticBoxSizer( new wxStaticBox( m_panelPlotSetup, wxID_ANY, _("Axis Scales") ), wxVERTICAL );
 
+	m_linearX = new wxCheckBox( m_axisScalesSizer->GetStaticBox(), wxID_ANY, _("Linear X scale (override command)"), wxDefaultPosition, wxDefaultSize, 0 );
+	m_linearX->SetValue(false);
+	m_axisScalesSizer->Add( m_linearX, 0, wxRIGHT|wxLEFT|wxEXPAND, 5 );
+
 	m_bSizerY1 = new wxBoxSizer( wxVERTICAL );
 
 	m_lockY1 = new wxCheckBox( m_axisScalesSizer->GetStaticBox(), wxID_ANY, _("Fixed %s scale"), wxDefaultPosition, wxDefaultSize, 0 );
