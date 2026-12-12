@@ -292,6 +292,7 @@ void DIALOG_SIM_COMMAND::SetPlotSettings( const SIM_TAB* aSimTab )
                 m_y3Max->SetValue( SIM_VALUE::Normalize( max ) );
         }
 
+        m_linearX->SetValue( plotTab->GetLinearXScale() );
         m_grid->SetValue( plotTab->IsGridShown() );
         m_legend->SetValue( plotTab->IsLegendShown() );
         m_dottedSecondary->SetValue( plotTab->GetDottedSecondary() );
@@ -652,6 +653,7 @@ void DIALOG_SIM_COMMAND::ApplySettings( SIM_TAB* aTab )
                                  SIM_VALUE::ToDouble( m_y3Max->GetValue().ToStdString() ) );
         }
 
+        plotTab->SetLinearXScale( m_linearX->GetValue() );
         plotTab->ShowGrid( m_grid->GetValue() );
         plotTab->ShowLegend( m_legend->GetValue() );
         plotTab->SetDottedSecondary( m_dottedSecondary->GetValue() );

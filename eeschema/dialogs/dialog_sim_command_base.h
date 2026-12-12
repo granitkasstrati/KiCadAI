@@ -167,6 +167,7 @@ class DIALOG_SIM_COMMAND_BASE : public DIALOG_SHIM
 		wxChoice* m_compatibilityMode;
 		wxPanel* m_panelPlotSetup;
 		wxStaticBoxSizer* m_axisScalesSizer;
+		wxCheckBox* m_linearX;
 		wxBoxSizer* m_bSizerY1;
 		wxCheckBox* m_lockY1;
 		wxStaticText* m_y1MinLabel;

@@ -3743,7 +3743,7 @@ void SIMULATOR_FRAME_UI::updateTrace( const wxString& aVectorName, int aTraceTyp
     SIM_TYPE simType = SPICE_CIRCUIT_MODEL::CommandToSimType( aPlotTab->GetSimCommand() );
 
     aTraceType &= aTraceType & SPT_Y_AXIS_MASK;
-    aTraceType |= getXAxisType( simType );
+    aTraceType |= getXAxisType( simType, aPlotTab->GetSimCommand() );
 
     wxString simVectorName = aVectorName;
 
@@ -4779,17 +4779,34 @@ bool SIMULATOR_FRAME_UI::SaveWorkbook( const wxString& aPath )
 }
 
 
-SIM_TRACE_TYPE SIMULATOR_FRAME_UI::getXAxisType( SIM_TYPE aType ) const
+SIM_TRACE_TYPE SIMULATOR_FRAME_UI::getXAxisType( SIM_TYPE aType, const wxString& aSimCommand ) const
 {
+    // Determine if the frequency sweep is linear by parsing the command
+    bool linearFreq = false;
+
+    if( !aSimCommand.IsEmpty() )
+    {
+        wxString cmd = aSimCommand.Lower().Trim();
+
+        if( cmd.StartsWith( wxT( ".ac" ) ) || cmd.StartsWith( wxT( ".noise" ) ) )
+        {
+            wxStringTokenizer tok( cmd, " \t\r\n", wxTOKEN_STRTOK );
+            tok.GetNextToken(); // skip command name
+            wxString sweepType = tok.GetNextToken();
+            linearFreq = ( sweepType == wxT( "lin" ) );
+        }
+    }
+
     switch( aType )
     {
-    /// @todo SPT_LOG_FREQUENCY
-    case ST_AC:    return SPT_LIN_FREQUENCY;
-    case ST_SP:    return SPT_LIN_FREQUENCY;
-    case ST_FFT:   return SPT_LIN_FREQUENCY;
-    case ST_DC:    return SPT_SWEEP;
-    case ST_TRAN:  return SPT_TIME;
-    case ST_NOISE: return SPT_LIN_FREQUENCY;
+    case ST_AC:
+    case ST_SP:
+    case ST_FFT:
+    case ST_NOISE:
+        return linearFreq ? SPT_LIN_FREQUENCY : SPT_LOG_FREQUENCY;
+
+    case ST_DC:   return SPT_SWEEP;
+    case ST_TRAN: return SPT_TIME;
 
     default:
         wxFAIL_MSG( wxString::Format( wxS( "Unhandled simulation type: %d" ), (int) aType ) );
