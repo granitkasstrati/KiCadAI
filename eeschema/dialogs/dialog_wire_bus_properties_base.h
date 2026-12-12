@@ -53,6 +53,9 @@ class DIALOG_WIRE_BUS_PROPERTIES_BASE : public DIALOG_SHIM
 		wxStaticText* m_dotSizeLabel;
 		wxTextCtrl* m_dotSizeCtrl;
 		wxStaticText* m_dotSizeUnits;
+		wxStaticText* m_busEntrySizeLabel;
+		wxTextCtrl* m_busEntrySizeCtrl;
+		wxStaticText* m_busEntrySizeUnits;
 		wxStaticText* m_helpLabel1;
 		wxStaticText* m_helpLabel2;
 		wxStdDialogButtonSizer* m_sdbSizer;
