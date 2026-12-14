@@ -31,6 +31,7 @@
 
 #include <map>
 #include <optional>
+#include <iostream>
 
 class wxPanel;
 class wxTimer;
