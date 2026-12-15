@@ -26,10 +26,13 @@
 #include <core/kicad_algo.h>
 #include <eda_pattern_match.h>
 #include <lib_tree_item.h>
+#include <memory>
 #include <pgm_base.h>
 #include <string_utils.h>
 
+#include "multithreading.h"
 
+std::mutex mutices[500];
 
 void LIB_TREE_NODE::RebuildSearchTerms( const std::vector<wxString>& aShownColumns )
 {
@@ -248,10 +251,14 @@ void LIB_TREE_NODE_ITEM::UpdateScore( const std::vector<std::unique_ptr<EDA_COMB
     m_Score = 1;
     m_ExactMatch = false;
 
-    for( const std::unique_ptr<EDA_COMBINED_MATCHER>& matcher : aMatchers )
+    for(unsigned int i = 0; i < aMatchers.size(); ++i)
     {
+        const std::unique_ptr<EDA_COMBINED_MATCHER>& matcher = aMatchers[i];
         bool exact = false;
-        int  score = matcher->ScoreTerms( m_SearchTerms, &exact );
+
+        mutices[i].lock();
+        int score = matcher->ScoreTerms( m_SearchTerms, &exact );
+        mutices[i].unlock();
 
         if( score == 0 )
         {
@@ -313,10 +320,14 @@ void LIB_TREE_NODE_LIBRARY::UpdateScore( const std::vector<std::unique_ptr<EDA_C
         m_Score = 1;
         m_ExactMatch = false;
 
-        for( const std::unique_ptr<EDA_COMBINED_MATCHER>& matcher : aMatchers )
+        for(unsigned int i = 0; i < aMatchers.size(); ++i)
         {
+            const std::unique_ptr<EDA_COMBINED_MATCHER>& matcher = aMatchers[i];
+
             bool exact = false;
+            mutices[i].lock();
             int  score = matcher->ScoreTerms( m_SearchTerms, &exact );
+            mutices[i].unlock();
 
             if( score == 0 )
             {
@@ -384,7 +395,8 @@ void LIB_TREE_NODE_ROOT::Clear()
 void LIB_TREE_NODE_ROOT::UpdateScore( const std::vector<std::unique_ptr<EDA_COMBINED_MATCHER>>& aMatchers,
                                       std::function<bool( LIB_TREE_NODE& aNode )>* aFilter )
 {
-    for( std::unique_ptr<LIB_TREE_NODE>& child: m_Children )
+    mapParallel<std::unique_ptr<LIB_TREE_NODE>>([&] (std::unique_ptr<LIB_TREE_NODE> &child) {
         child->UpdateScore( aMatchers, aFilter );
+    }, m_Children);
 }
 

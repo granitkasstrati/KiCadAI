@@ -37,8 +37,7 @@
 #include <string_utils.h>
 #include <trace_helpers.h>
 #include <libraries/symbol_library_adapter.h>
-#include <mutex>
-#include <thread>
+#include "multithreading.h"
 
 
 wxObjectDataPtr<LIB_TREE_MODEL_ADAPTER>
@@ -82,44 +81,6 @@ void SYMBOL_TREE_MODEL_ADAPTER::loadColumnConfig()
     if( m_shownColumns[0] != _HKI( "Item" ) )
         m_shownColumns.insert( m_shownColumns.begin(), _HKI( "Item" ) );
 }
-
-
-template <typename T>
-void mapParallel(std::function<void(int, T)> toRun, std::vector<T> over) {
-    std::mutex iter_lock;
-    typename std::vector<T>::iterator iterator = over.begin();
-
-    unsigned int cores = std::thread::hardware_concurrency();
-    if( cores == 0 )
-        cores = 2;
-
-    std::vector<std::thread> threads;
-    threads.reserve(cores);
-    for( unsigned int i = 0; i < cores; ++i ) 
-    {
-        threads.emplace_back(
-            [&, i = i, end = over.end()] 
-            {
-                for (;;) 
-                {
-                    iter_lock.lock();
-                    if (iterator == end) {
-                        iter_lock.unlock();
-                        break;
-                    }
-                    const T& arg = *iterator;
-                    ++iterator;
-
-                    toRun(i, arg);
-                    iter_lock.unlock();
-                }
-            }
-        );
-    }
-
-    for (std::thread &thread : threads) thread.join();
-}
-
 
 void SYMBOL_TREE_MODEL_ADAPTER::AddLibraries( SCH_BASE_FRAME* aFrame )
 {
@@ -173,7 +134,7 @@ void SYMBOL_TREE_MODEL_ADAPTER::AddLibraries( SCH_BASE_FRAME* aFrame )
 
     bool anyLoaded = false;
 
-    mapParallel<wxString>([&] (int i, const wxString &lib) {
+    mapParallel<wxString>([&] (wxString &lib) {
         std::optional<LIB_STATUS> status = m_adapter->GetLibraryStatus( lib );
 
         if( status && status->load_status == LOAD_STATUS::LOAD_ERROR )

@@ -45,7 +45,6 @@
 #include <wx/log.h>
 #include <string_utils.h>
 
-
 static const int kDataViewIndent = 20;
 
 
