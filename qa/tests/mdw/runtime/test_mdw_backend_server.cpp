@@ -21,6 +21,7 @@
 #include <boost/test/unit_test.hpp>
 
 #include <mdw_runtime/mdw_backend_server.h>
+#include <mdw_runtime/mdw_nng_compat.h>
 
 #include <nng/nng.h>
 #include <nng/protocol/reqrep0/req.h>
@@ -42,6 +43,8 @@ BOOST_AUTO_TEST_SUITE( MdwBackendServer )
 // once spend nearly all their time in nng, which is where the stop has to land
 BOOST_AUTO_TEST_CASE( StopDuringReplyIsSafe )
 {
+    EnsureMdwNngInitialized();
+
     kicad::mdw::MdwRequest request;
     BOOST_REQUIRE( request.mutable_payload()->PackFrom( kicad::mdw::PingRequest() ) );
 
@@ -69,23 +72,22 @@ BOOST_AUTO_TEST_CASE( StopDuringReplyIsSafe )
 
         for( nng_socket& client : clients )
         {
-            BOOST_REQUIRE_EQUAL( nng_req0_open( &client ), 0 );
+            BOOST_REQUIRE_EQUAL( nng_req0_open( &client ), NNG_OK );
             nng_socket_set_ms( client, NNG_OPT_SENDTIMEO, 100 );
             nng_socket_set_ms( client, NNG_OPT_RECVTIMEO, 100 );
-            BOOST_REQUIRE_EQUAL( nng_dial( client, url.c_str(), nullptr, 0 ), 0 );
+            BOOST_REQUIRE_EQUAL( nng_dial( client, url.c_str(), nullptr, 0 ), NNG_OK );
 
             senders.emplace_back(
                     [&sending, &replies, &wire, client]()
                     {
                         while( sending.load() )
                         {
-                            void*  reply = nullptr;
-                            size_t size = 0;
+                            nng_msg* reply = nullptr;
 
-                            if( nng_send( client, const_cast<char*>( wire.data() ), wire.size(), 0 ) == 0
-                                && nng_recv( client, &reply, &size, NNG_FLAG_ALLOC ) == 0 )
+                            if( nng_send( client, const_cast<char*>( wire.data() ), wire.size(), 0 ) == NNG_OK
+                                && nng_recvmsg( client, &reply, 0 ) == NNG_OK )
                             {
-                                nng_free( reply, size );
+                                nng_msg_free( reply );
                                 ++replies;
                             }
                         }

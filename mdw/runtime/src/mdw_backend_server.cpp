@@ -19,6 +19,7 @@
 
 #include <mdw_runtime/mdw_backend_server.h>
 #include <mdw_runtime/mdw_event_publisher.h>
+#include <mdw_runtime/mdw_nng_compat.h>
 #include <mdw_runtime/mdw_strings.h>
 
 #include "mdw_idempotency.h"
@@ -302,11 +303,13 @@ bool MDW_BACKEND_SERVER::Start( const std::string& aControlUrl, int aWorkers )
     if( m_impl->running.load() )
         return true;
 
-    if( nng_rep0_open( &m_impl->socket ) != 0 )
+    EnsureMdwNngInitialized();
+
+    if( nng_rep0_open( &m_impl->socket ) != NNG_OK )
         return false;
 
-    if( nng_socket_set_size( m_impl->socket, NNG_OPT_RECVMAXSZ, MDW_CONTROL_MAX_BYTES ) != 0
-        || nng_listen( m_impl->socket, aControlUrl.c_str(), nullptr, 0 ) != 0 )
+    if( nng_socket_set_size( m_impl->socket, NNG_OPT_RECVMAXSZ, MDW_CONTROL_MAX_BYTES ) != NNG_OK
+        || nng_listen( m_impl->socket, aControlUrl.c_str(), nullptr, 0 ) != NNG_OK )
     {
         nng_close( m_impl->socket );
         return false;
@@ -316,7 +319,7 @@ bool MDW_BACKEND_SERVER::Start( const std::string& aControlUrl, int aWorkers )
     {
         nng_ctx ctx;
 
-        if( nng_ctx_open( &ctx, m_impl->socket ) != 0 )
+        if( nng_ctx_open( &ctx, m_impl->socket ) != NNG_OK )
         {
             m_impl->contexts.clear();
             nng_close( m_impl->socket );
@@ -513,7 +516,7 @@ void MDW_BACKEND_SERVER::workerLoop( size_t aContext )
     nng_ctx  ctx = m_impl->contexts[aContext];
     nng_aio* aio = nullptr;
 
-    if( nng_aio_alloc( &aio, nullptr, nullptr ) != 0 )
+    if( nng_aio_alloc( &aio, nullptr, nullptr ) != NNG_OK )
         return;
 
     while( m_impl->running.load() )
@@ -521,7 +524,7 @@ void MDW_BACKEND_SERVER::workerLoop( size_t aContext )
         nng_ctx_recv( ctx, aio );
         nng_aio_wait( aio );
 
-        if( nng_aio_result( aio ) != 0 )
+        if( nng_aio_result( aio ) != NNG_OK )
         {
             // NNG_ECLOSED on shutdown; a persistent error otherwise must not spin
             // this worker at full core, so back off before retrying
@@ -570,7 +573,7 @@ void MDW_BACKEND_SERVER::workerLoop( size_t aContext )
         // the send, or the next receive fails NNG_ESTATE and the worker spins
         nng_msg* reply = nullptr;
 
-        while( nng_msg_alloc( &reply, 0 ) != 0 )
+        while( nng_msg_alloc( &reply, 0 ) != NNG_OK )
         {
             if( !m_impl->running.load() )
                 break;
@@ -586,7 +589,7 @@ void MDW_BACKEND_SERVER::workerLoop( size_t aContext )
         nng_ctx_send( ctx, aio );
         nng_aio_wait( aio );
 
-        if( nng_aio_result( aio ) != 0 )
+        if( nng_aio_result( aio ) != NNG_OK )
         {
             if( nng_msg* unsent = nng_aio_get_msg( aio ) )
                 nng_msg_free( unsent );

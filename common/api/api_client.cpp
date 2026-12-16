@@ -18,6 +18,7 @@
  */
 
 #include <api/api_client.h>
+#include <nng_compat.h>
 
 #include <cstring>
 
@@ -32,9 +33,11 @@ KICAD_API_CLIENT::KICAD_API_CLIENT( int aTimeoutMs, bool aBlock ) :
         m_isConnected( false ),
         m_block( aBlock )
 {
+    EnsureNngInitialized();
+
     int ret = nng_req0_open( &m_socket );
 
-    if( ret == 0 )
+    if( ret == NNG_OK )
     {
         m_isOpen = true;
         nng_socket_set_ms( m_socket, NNG_OPT_RECVTIMEO, aTimeoutMs );
@@ -42,7 +45,7 @@ KICAD_API_CLIENT::KICAD_API_CLIENT( int aTimeoutMs, bool aBlock ) :
     }
     else
     {
-        m_lastError = wxString::Format( wxS( "nng_req0_open failed: %s" ), wxString::FromUTF8( nng_strerror( ret ) ) );
+        m_lastError = wxString::Format( wxS( "nng_req0_open failed: %s" ), wxString::FromUTF8( nng_strerror( static_cast<nng_err>( ret ) ) ) );
     }
 }
 
@@ -64,9 +67,9 @@ bool KICAD_API_CLIENT::Connect( const wxString& aSocketUrl )
 
     int ret = nng_dial( m_socket, aSocketUrl.ToStdString().c_str(), nullptr, 0 );
 
-    if( ret != 0 )
+    if( ret != NNG_OK )
     {
-        m_lastError = wxString::Format( wxS( "nng_dial failed: %s" ), wxString::FromUTF8( nng_strerror( ret ) ) );
+        m_lastError = wxString::Format( wxS( "nng_dial failed: %s" ), wxString::FromUTF8( nng_strerror( static_cast<nng_err>( ret ) ) ) );
         return false;
     }
 
@@ -85,7 +88,7 @@ void KICAD_API_CLIENT::Disconnect()
 
         int ret = nng_req0_open( &m_socket );
 
-        if( ret == 0 )
+        if( ret == NNG_OK )
         {
             m_isOpen = true;
             nng_socket_set_ms( m_socket, NNG_OPT_RECVTIMEO, 10000 );
@@ -114,39 +117,41 @@ bool KICAD_API_CLIENT::Send( const google::protobuf::Message& aRequest, kiapi::c
     }
 
     std::string requestStr = request.SerializeAsString();
-    void*       sendBuf = nng_alloc( requestStr.size() );
+    nng_msg*    sendMsg = nullptr;
+    int         ret = nng_msg_alloc( &sendMsg, requestStr.size() );
 
-    if( !sendBuf )
+    if( ret != NNG_OK )
     {
-        m_lastError = wxS( "nng_alloc failed" );
+        m_lastError = wxS( "nng_msg_alloc failed" );
         return false;
     }
 
-    std::memcpy( sendBuf, requestStr.data(), requestStr.size() );
+    if( !requestStr.empty() )
+        std::memcpy( nng_msg_body( sendMsg ), requestStr.data(), requestStr.size() );
 
-    int ret = nng_send( m_socket, sendBuf, requestStr.size(), NNG_FLAG_ALLOC );
+    ret = nng_sendmsg( m_socket, sendMsg, 0 );
 
-    if( ret != 0 )
+    if( ret != NNG_OK )
     {
-        nng_free( sendBuf, requestStr.size() );
-        m_lastError = wxString::Format( wxS( "nng_send failed: %s" ), wxString::FromUTF8( nng_strerror( ret ) ) );
+        nng_msg_free( sendMsg );
+        m_lastError = wxString::Format( wxS( "nng_sendmsg failed: %s" ), wxString::FromUTF8( nng_strerror( static_cast<nng_err>( ret ) ) ) );
         return false;
     }
 
-    char*  reply = nullptr;
-    size_t replySize = 0;
-    int    flags = m_block ? 0 : NNG_FLAG_NONBLOCK;
+    nng_msg* replyMsg = nullptr;
+    int      flags = m_block ? 0 : NNG_FLAG_NONBLOCK;
 
-    ret = nng_recv( m_socket, &reply, &replySize, NNG_FLAG_ALLOC | flags );
+    ret = nng_recvmsg( m_socket, &replyMsg, flags );
 
-    if( ret != 0 )
+    if( ret != NNG_OK )
     {
-        m_lastError = wxString::Format( wxS( "nng_recv failed: %s" ), wxString::FromUTF8( nng_strerror( ret ) ) );
+        m_lastError = wxString::Format( wxS( "nng_recvmsg failed: %s" ), wxString::FromUTF8( nng_strerror( static_cast<nng_err>( ret ) ) ) );
         return false;
     }
 
-    std::string responseStr( reply, replySize );
-    nng_free( reply, replySize );
+    std::string responseStr( static_cast<const char*>( nng_msg_body( replyMsg ) ),
+                             nng_msg_len( replyMsg ) );
+    nng_msg_free( replyMsg );
 
     if( !aResponse.ParseFromString( responseStr ) )
     {
