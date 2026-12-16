@@ -19,10 +19,10 @@
  */
 
 #include <kinng.h>
+#include <nng_compat.h>
 #include <nng/nng.h>
 #include <nng/protocol/reqrep0/rep.h>
 #include <nng/protocol/reqrep0/req.h>
-#include <nng/supplemental/util/platform.h>
 #include <wx/debug.h>
 #include <wx/log.h>
 
@@ -106,18 +106,20 @@ void KINNG_REQUEST_SERVER::listenThread()
 {
     nng_socket   socket;
     nng_listener listener;
-    int          retCode = 0;
+    int          retCode = NNG_OK;
 
     s_endpointOfThisThread = this;
 
     wxLogTrace( TraceNng, wxS( "KINNG_REQUEST_SERVER starting" ) );
 
+    EnsureNngInitialized();
+
     retCode = nng_rep0_open( &socket );
 
-    if( retCode != 0 )
+    if( retCode != NNG_OK )
     {
         wxLogTrace( TraceNng,
-                    wxString::Format( wxS( "Got error code %d from nng_rep0_open!" ), retCode ) );
+                    wxString::Format( wxS( "Got error code %d from nng_rep0_open!" ), static_cast<int>( retCode ) ) );
         return;
     }
 
@@ -126,11 +128,11 @@ void KINNG_REQUEST_SERVER::listenThread()
 
     retCode = nng_listener_create( &listener, socket, m_socketUrl.c_str() );
 
-    if( retCode != 0 )
+    if( retCode != NNG_OK )
     {
         wxLogTrace( TraceNng,
                     wxString::Format( wxS( "Got error code %d from nng_listener_create!" ),
-                                      retCode ) );
+                                      static_cast<int>( retCode ) ) );
         nng_close( socket );
         return;
     }
@@ -141,11 +143,11 @@ void KINNG_REQUEST_SERVER::listenThread()
 
     retCode = nng_listener_start( listener, 0 );
 
-    if( retCode != 0 )
+    if( retCode != NNG_OK )
     {
         wxLogTrace( TraceNng,
                     wxString::Format( wxS( "Got error code %d from nng_listener_start!" ),
-                                      retCode ) );
+                                      static_cast<int>( retCode ) ) );
         nng_close( socket );
         return;
     }
@@ -154,22 +156,23 @@ void KINNG_REQUEST_SERVER::listenThread()
 
     while( !m_shutdown.load() )
     {
-        char*  buf = nullptr;
-        size_t sz = 0;
+        nng_msg* msg = nullptr;
 
-        retCode = nng_recv( socket, &buf, &sz, NNG_FLAG_ALLOC );
+        retCode = nng_recvmsg( socket, &msg, 0 );
 
         if( retCode == NNG_ETIMEDOUT )
             continue;
 
-        if( retCode != 0 )
+        if( retCode != NNG_OK )
         {
-            wxLogTrace( TraceNng, wxString::Format( wxS( "Got error code %d from nng_recv!" ), retCode ) );
+            wxLogTrace( TraceNng, wxString::Format( wxS( "Got error code %d from nng_recvmsg!" ),
+                                                    static_cast<int>( retCode ) ) );
             break;
         }
 
-        m_sharedMessage.assign( buf, sz );
-        nng_free( buf, sz );
+        m_sharedMessage.assign( static_cast<const char*>( nng_msg_body( msg ) ),
+                                nng_msg_len( msg ) );
+        nng_msg_free( msg );
 
         if( m_callback )
             m_callback( &m_sharedMessage );
@@ -183,10 +186,10 @@ void KINNG_REQUEST_SERVER::listenThread()
         retCode = nng_send( socket, const_cast<std::string::value_type*>( m_pendingReply.c_str() ),
                             m_pendingReply.length(), 0 );
 
-        if( retCode != 0 )
+        if( retCode != NNG_OK )
         {
             wxLogTrace( TraceNng,
-                        wxString::Format( wxS( "Got error code %d from nng_send!" ), retCode ) );
+                        wxString::Format( wxS( "Got error code %d from nng_send!" ), static_cast<int>( retCode ) ) );
         }
 
         m_pendingReply.clear();
@@ -269,12 +272,14 @@ bool KINNG_REQUEST_CLIENT::Start()
     if( m_impl->running.load() )
         return true;
 
+    EnsureNngInitialized();
+
     int retCode = nng_req0_open( &m_impl->socket );
 
-    if( retCode != 0 )
+    if( retCode != NNG_OK )
     {
         wxLogTrace( TraceNng,
-                    wxString::Format( wxS( "Got error code %d from nng_req0_open!" ), retCode ) );
+                    wxString::Format( wxS( "Got error code %d from nng_req0_open!" ), static_cast<int>( retCode ) ) );
         return false;
     }
 
@@ -294,10 +299,10 @@ bool KINNG_REQUEST_CLIENT::Start()
     // Dial non-blocking to tolerate a peer that binds later, such as a just-spawned backend
     retCode = nng_dial( m_impl->socket, m_socketUrl.c_str(), nullptr, NNG_FLAG_NONBLOCK );
 
-    if( retCode != 0 )
+    if( retCode != NNG_OK )
     {
         wxLogTrace( TraceNng,
-                    wxString::Format( wxS( "Got error code %d from nng_dial!" ), retCode ) );
+                    wxString::Format( wxS( "Got error code %d from nng_dial!" ), static_cast<int>( retCode ) ) );
         nng_close( m_impl->socket );
         return false;
     }
@@ -361,7 +366,7 @@ std::uint64_t KINNG_REQUEST_CLIENT::Request( const std::string& aPayload, int aT
             retCode = nng_ctx_open( &req->ctx, m_impl->socket );
     }
 
-    if( retCode != 0 )
+    if( retCode != NNG_OK )
     {
         delete req;
         return 0;
@@ -394,7 +399,7 @@ std::uint64_t KINNG_REQUEST_CLIENT::Request( const std::string& aPayload, int aT
 
     retCode = nng_aio_alloc( &req->aio, &KINNG_REQUEST_CLIENT::aioCallback, req );
 
-    if( retCode != 0 )
+    if( retCode != NNG_OK )
         return 0;
 
     if( aTimeoutMs > 0 )
@@ -406,7 +411,7 @@ std::uint64_t KINNG_REQUEST_CLIENT::Request( const std::string& aPayload, int aT
     nng_msg* msg = nullptr;
     retCode = nng_msg_alloc( &msg, 0 );
 
-    if( retCode != 0 )
+    if( retCode != NNG_OK )
         return 0;
 
     if( !aPayload.empty() )
@@ -471,7 +476,7 @@ void KINNG_REQUEST_CLIENT::aioCallback( void* aArg )
 
     if( req->sending )
     {
-        if( retCode != 0 )
+        if( retCode != NNG_OK )
         {
             // A failed send leaves our message on the aio
             if( nng_msg* msg = nng_aio_get_msg( req->aio ) )
@@ -506,7 +511,7 @@ void KINNG_REQUEST_CLIENT::aioCallback( void* aArg )
         return;
     }
 
-    if( retCode != 0 )
+    if( retCode != NNG_OK )
     {
         req->result = makeErrorResult( retCode );
         req->client->finishRequest( req );

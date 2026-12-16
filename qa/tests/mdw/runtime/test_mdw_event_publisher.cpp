@@ -20,6 +20,7 @@
 #include <boost/test/unit_test.hpp>
 
 #include <mdw_runtime/mdw_event_publisher.h>
+#include <mdw_runtime/mdw_nng_compat.h>
 
 #include <kicad/mdw/mdw_envelope.pb.h>
 
@@ -50,10 +51,12 @@ void report( MDW_EVENT_PUBLISHER& aPublisher, std::uint64_t aDone, std::uint64_t
 /// A client ingress that waits aTimeoutMs for each report
 nng_socket openIngress( const std::string& aUrl, int aTimeoutMs )
 {
+    EnsureMdwNngInitialized();
+
     nng_socket client = NNG_SOCKET_INITIALIZER;
-    BOOST_REQUIRE_EQUAL( nng_rep0_open( &client ), 0 );
-    BOOST_REQUIRE_EQUAL( nng_socket_set_ms( client, NNG_OPT_RECVTIMEO, aTimeoutMs ), 0 );
-    BOOST_REQUIRE_EQUAL( nng_listen( client, aUrl.c_str(), nullptr, 0 ), 0 );
+    BOOST_REQUIRE_EQUAL( nng_rep0_open( &client ), NNG_OK );
+    BOOST_REQUIRE_EQUAL( nng_socket_set_ms( client, NNG_OPT_RECVTIMEO, aTimeoutMs ), NNG_OK );
+    BOOST_REQUIRE_EQUAL( nng_listen( client, aUrl.c_str(), nullptr, 0 ), NNG_OK );
     return client;
 }
 
@@ -61,14 +64,13 @@ nng_socket openIngress( const std::string& aUrl, int aTimeoutMs )
 /// The next report as "phase done/total", acknowledged when aAnswer is set
 std::string receive( nng_socket aClient, bool aAnswer = true )
 {
-    void*  message = nullptr;
-    size_t size = 0;
+    nng_msg* message = nullptr;
 
-    BOOST_REQUIRE_EQUAL( nng_recv( aClient, &message, &size, NNG_FLAG_ALLOC ), 0 );
+    BOOST_REQUIRE_EQUAL( nng_recvmsg( aClient, &message, 0 ), NNG_OK );
 
     kicad::mdw::PublishEvent publish;
-    BOOST_REQUIRE( publish.ParseFromArray( message, static_cast<int>( size ) ) );
-    nng_free( message, size );
+    BOOST_REQUIRE( publish.ParseFromArray( nng_msg_body( message ), static_cast<int>( nng_msg_len( message ) ) ) );
+    nng_msg_free( message );
 
     if( aAnswer )
     {
@@ -77,7 +79,7 @@ std::string receive( nng_socket aClient, bool aAnswer = true )
         ack.set_seq( publish.event().seq() );
 
         std::string reply = ack.SerializeAsString();
-        BOOST_REQUIRE_EQUAL( nng_send( aClient, reply.data(), reply.size(), 0 ), 0 );
+        BOOST_REQUIRE_EQUAL( nng_send( aClient, reply.data(), reply.size(), 0 ), NNG_OK );
     }
 
     const kicad::mdw::ProgressNotice& progress = publish.event().progress();
@@ -137,11 +139,10 @@ BOOST_AUTO_TEST_CASE( UnansweredLastReportIsTriedAgain )
     BOOST_CHECK_EQUAL( receive( client, false ), "checkout 2/2" );
 
     // A third copy would come about 2.2 s after the second, so the retry stops after one
-    void*  message = nullptr;
-    size_t size = 0;
+    nng_msg* message = nullptr;
 
-    BOOST_REQUIRE_EQUAL( nng_socket_set_ms( client, NNG_OPT_RECVTIMEO, 3500 ), 0 );
-    BOOST_CHECK_EQUAL( nng_recv( client, &message, &size, NNG_FLAG_ALLOC ), NNG_ETIMEDOUT );
+    BOOST_REQUIRE_EQUAL( nng_socket_set_ms( client, NNG_OPT_RECVTIMEO, 3500 ), NNG_OK );
+    BOOST_CHECK_EQUAL( nng_recvmsg( client, &message, 0 ), NNG_ETIMEDOUT );
 
     publisher.Stop();
     nng_close( client );

@@ -19,6 +19,7 @@
 
 #include <mdw_runtime/mdw_event_publisher.h>
 #include <mdw_runtime/mdw_backend_server.h>
+#include <mdw_runtime/mdw_nng_compat.h>
 
 #include <kicad/mdw/mdw_envelope.pb.h>
 
@@ -103,13 +104,15 @@ bool MDW_EVENT_PUBLISHER::Start( const std::string& aEventsUrl )
     if( m_impl->running.load() )
         return true;
 
-    if( nng_req0_open( &m_impl->socket ) != 0 )
+    EnsureMdwNngInitialized();
+
+    if( nng_req0_open( &m_impl->socket ) != NNG_OK )
         return false;
 
     // Non-blocking dial tolerates the event server binding slightly later
-    if( nng_socket_set_size( m_impl->socket, NNG_OPT_RECVMAXSZ, MDW_CONTROL_MAX_BYTES ) != 0
-        || nng_dial( m_impl->socket, aEventsUrl.c_str(), nullptr, NNG_FLAG_NONBLOCK ) != 0
-        || nng_aio_alloc( &m_impl->aio, nullptr, nullptr ) != 0 )
+    if( nng_socket_set_size( m_impl->socket, NNG_OPT_RECVMAXSZ, MDW_CONTROL_MAX_BYTES ) != NNG_OK
+        || nng_dial( m_impl->socket, aEventsUrl.c_str(), nullptr, NNG_FLAG_NONBLOCK ) != NNG_OK
+        || nng_aio_alloc( &m_impl->aio, nullptr, nullptr ) != NNG_OK )
     {
         nng_close( m_impl->socket );
         return false;
@@ -250,7 +253,7 @@ void MDW_EVENT_PUBLISHER::publishLoop()
             nng_msg* msg = nullptr;
 
             // Retry rather than drop, since a dropped event leaves a gap in the sequence
-            if( nng_msg_alloc( &msg, event.bytes.size() ) != 0 )
+            if( nng_msg_alloc( &msg, event.bytes.size() ) != NNG_OK )
             {
                 std::this_thread::sleep_for( std::chrono::milliseconds( 200 ) );
                 continue;
@@ -265,7 +268,7 @@ void MDW_EVENT_PUBLISHER::publishLoop()
 
             // A failed send hands the message back; a successful exchange leaves
             // the acknowledgement. Either way the message is ours to release
-            if( nng_aio_result( aio ) != 0 )
+            if( nng_aio_result( aio ) != NNG_OK )
             {
                 releaseMsg( aio );
             }
@@ -274,7 +277,7 @@ void MDW_EVENT_PUBLISHER::publishLoop()
                 nng_recv_aio( m_impl->socket, aio );
                 nng_aio_wait( aio );
 
-                if( nng_aio_result( aio ) == 0 )
+                if( nng_aio_result( aio ) == NNG_OK )
                 {
                     nng_msg*                    reply = nng_aio_get_msg( aio );
                     kicad::mdw::PublishEventAck ack;
