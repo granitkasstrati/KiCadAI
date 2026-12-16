@@ -433,15 +433,7 @@ HANDLER_RESULT<ItemRequestStatus> API_HANDLER_BOARD::handleCreateUpdateItemsInte
                 continue;
             }
 
-            switch( dimension.dimension_style_case() )
-            {
-            case board::types::Dimension::kAligned:                type = PCB_DIM_ALIGNED_T;    break;
-            case board::types::Dimension::kOrthogonal:             type = PCB_DIM_ORTHOGONAL_T; break;
-            case board::types::Dimension::kRadial:                 type = PCB_DIM_RADIAL_T;     break;
-            case board::types::Dimension::kLeader:                 type = PCB_DIM_LEADER_T;     break;
-            case board::types::Dimension::kCenter:                 type = PCB_DIM_CENTER_T;     break;
-            case board::types::Dimension::DIMENSION_STYLE_NOT_SET:                              break;
-            }
+            type = DimensionTypeFromProto( dimension );
         }
 
         if( *type == PCB_SHAPE_T )
@@ -715,6 +707,20 @@ HANDLER_RESULT<ItemRequestStatus> API_HANDLER_BOARD::handleCreateUpdateItemsInte
             {
                 EDA_GROUP*  parentGroup = boardItem->GetParentGroup();
                 BOARD_ITEM* parent = boardItem->GetParent();
+
+                // Footprint children store geometry in the footprint frame, so unpack again under the real parent
+                if( parent && item->GetParent() != parent )
+                {
+                    item->SetParent( parent );
+
+                    if( !item->Deserialize( anyItem ) )
+                    {
+                        status.set_code( ItemStatusCode::ISC_INVALID_DATA );
+                        status.set_error_message( "could not unpack the item under its parent" );
+                        aItemHandler( status, anyItem );
+                        continue;
+                    }
+                }
 
                 commit->Modify( boardItem );
                 boardItem->CopyFrom( item.get() );

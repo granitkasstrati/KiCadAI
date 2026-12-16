@@ -205,6 +205,65 @@ BOOST_AUTO_TEST_CASE( FootprintExcludeFromSimulationRoundTrip )
 }
 
 
+BOOST_AUTO_TEST_CASE( FootprintFieldAngleRoundTrip )
+{
+    BOARD     board;
+    FOOTPRINT footprint( &board );
+
+    footprint.SetOrientation( EDA_ANGLE( 30, DEGREES_T ) );
+    footprint.Reference().SetTextAngle( EDA_ANGLE( 120, DEGREES_T ) );
+
+    google::protobuf::Any proto;
+    footprint.Serialize( proto );
+
+    FOOTPRINT restored( &board );
+    BOOST_REQUIRE( restored.Deserialize( proto ) );
+
+    // Proto comparison misses this since the stale angle is not serialized
+    BOOST_CHECK_EQUAL( restored.Reference().GetTextAngle().AsDegrees(), 120.0 );
+}
+
+
+BOOST_AUTO_TEST_CASE( FootprintDimensionRoundTrip )
+{
+    BOARD     board;
+    FOOTPRINT footprint( &board );
+
+    PCB_DIM_ALIGNED* dimension = new PCB_DIM_ALIGNED( &footprint );
+    dimension->SetStart( VECTOR2I( 0, 0 ) );
+    dimension->SetEnd( VECTOR2I( 1000000, 0 ) );
+    footprint.Add( dimension );
+
+    google::protobuf::Any proto;
+    footprint.Serialize( proto );
+
+    FOOTPRINT restored( &board );
+    BOOST_REQUIRE( restored.Deserialize( proto ) );
+
+    BOOST_CHECK_EQUAL( restored.GraphicalItems().size(), 1 );
+}
+
+
+BOOST_AUTO_TEST_CASE( DimensionTextAngleRoundTrip )
+{
+    BOARD           board;
+    PCB_DIM_ALIGNED dimension( &board );
+
+    dimension.SetStart( VECTOR2I( 0, 0 ) );
+    dimension.SetEnd( VECTOR2I( 1000000, 0 ) );
+    dimension.SetKeepTextAligned( false );
+    dimension.SetTextAngle( EDA_ANGLE( 45, DEGREES_T ) );
+
+    google::protobuf::Any proto;
+    dimension.Serialize( proto );
+
+    PCB_DIM_ALIGNED restored( &board );
+    BOOST_REQUIRE( restored.Deserialize( proto ) );
+
+    BOOST_CHECK_EQUAL( restored.GetTextAngle().AsDegrees(), 45.0 );
+}
+
+
 BOOST_AUTO_TEST_CASE( FootprintNetTieEscapedPadRoundTrip )
 {
     BOARD     board;
