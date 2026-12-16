@@ -13,11 +13,14 @@ void mapParallelConst(std::function<void(const T&)> toRun, const std::vector<T> 
     typename std::vector<T>::const_iterator iterator = over.begin();
 
     thread_pool& tp = GetKiCadThreadPool();
-    BS::multi_future<void> futures;
+    std::cout << tp.get_thread_count();
+    // BS::multi_future<void> futures;
+    std::vector<std::thread> threads;
 
-    for( unsigned int i = 0; i < tp.get_thread_count(); ++i ) 
+    for( unsigned int i = 0; i < 8; ++i ) 
     {
-        futures.push_back( tp.submit_task(
+        // futures.push_back( tp.submit_task(
+        threads.emplace_back(
             [&, end = over.end()] 
             {
                 for (;;) 
@@ -34,10 +37,11 @@ void mapParallelConst(std::function<void(const T&)> toRun, const std::vector<T> 
                     toRun(arg);
                 }
             }
-        ));
+        );
     }
     
-    futures.wait();
+    // futures.wait();
+    for (auto &thread : threads) thread.join();
 }
 
 template <typename T>
@@ -45,12 +49,14 @@ void mapParallel(std::function<void(T&)> toRun, std::vector<T> &over) {
     std::mutex iter_lock;
     typename std::vector<T>::iterator iterator = over.begin();
 
-    thread_pool& tp = GetKiCadThreadPool();
-    BS::multi_future<void> futures;
+    std::vector<std::thread> threads;
+    // thread_pool& tp = GetKiCadThreadPool();
+    // BS::multi_future<void> futures;
 
-    for( unsigned int i = 0; i < tp.get_thread_count(); ++i ) 
+    for( unsigned int i = 0; i < 8; ++i ) 
     {
-        futures.push_back( tp.submit_task(
+        // futures.push_back( tp.submit_task(
+        threads.emplace_back(
             [&, end = over.end()] 
             {
                 for (;;) 
@@ -67,10 +73,11 @@ void mapParallel(std::function<void(T&)> toRun, std::vector<T> &over) {
                     toRun(arg);
                 }
             }
-        ));
+        );
     }
     
-    futures.wait();
+    // futures.wait();
+    for (auto &thread : threads) thread.join();
 }
 
 #endif

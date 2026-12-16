@@ -31,6 +31,7 @@
 #include <string_utils.h>
 
 #include "multithreading.h"
+#include <iostream>
 
 std::mutex mutices[500];
 

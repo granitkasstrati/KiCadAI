@@ -31,6 +31,7 @@
 #include <mdw/client/mdw_library.h>
 #include <mdw/client/mdw_library_sources.h>
 #include <mdw/client/mdw_source.h>
+#include <memory>
 #include <pgm_base.h>
 #include <project/project_file.h>
 #include <settings/app_settings.h>
@@ -44,6 +45,8 @@
 #include <wx/dc.h>
 #include <wx/log.h>
 #include <string_utils.h>
+
+#include "multithreading.h"
 
 static const int kDataViewIndent = 20;
 
@@ -1356,20 +1359,39 @@ bool LIB_TREE_MODEL_ADAPTER::GetAttr( const wxDataViewItem& aItem, unsigned int 
     return false;
 }
 
-
-void recursiveDescent( LIB_TREE_NODE& aNode, const std::function<int( const LIB_TREE_NODE* )>& f )
+void recursiverDescent( LIB_TREE_NODE& aNode, const std::function<int( const LIB_TREE_NODE* )>& f )
 {
     for( std::unique_ptr<LIB_TREE_NODE>& node: aNode.m_Children )
     {
         int r = f( node.get() );
 
-        if( r == 0 )
+        if( r == 0 ) {
             break;
-        else if( r == -1 )
+        } else if( r == -1 ) {
             continue;
+        }
 
-        recursiveDescent( *node, f );
+        recursiverDescent( *node, f );
     }
+}
+
+void recursiveDescent( LIB_TREE_NODE& aNode, const std::function<int( const LIB_TREE_NODE* )>& f )
+{
+    bool end = false;
+    mapParallel<std::unique_ptr<LIB_TREE_NODE>>([&] (std::unique_ptr<LIB_TREE_NODE> &node)
+    {
+        if (end) return;
+        int r = f( node.get() );
+
+        if( r == 0 ) {
+            end = true;
+            return;
+        } else if( r == -1 ) {
+            return;
+        }
+
+        recursiverDescent( *node, f );
+    }, aNode.m_Children);
 }
 
 
