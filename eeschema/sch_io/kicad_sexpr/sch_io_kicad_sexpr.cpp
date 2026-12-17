@@ -71,8 +71,6 @@
 #include <reporter.h>
 #include <connection_graph.h>
 
-#include <iostream>
-
 using namespace TSCHEMATIC_T;
 
 

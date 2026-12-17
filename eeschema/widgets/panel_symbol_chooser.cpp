@@ -55,7 +55,6 @@
 #include <wx/stattext.h>
 #include <lib_symbol.h>
 
-#include <iostream>
 
 namespace
 {

@@ -26,14 +26,10 @@
 #include <core/kicad_algo.h>
 #include <eda_pattern_match.h>
 #include <lib_tree_item.h>
-#include <memory>
 #include <pgm_base.h>
 #include <string_utils.h>
 
 #include "multithreading.h"
-#include <iostream>
-
-std::mutex mutices[500];
 
 void LIB_TREE_NODE::RebuildSearchTerms( const std::vector<wxString>& aShownColumns )
 {
@@ -154,7 +150,8 @@ LIB_TREE_NODE::LIB_TREE_NODE() :
         m_IsRecentlyUsedGroup( false ),
         m_IsAlreadyPlacedGroup( false ),
         m_IsExternalResultsGroup( false ),
-        m_Unavailable( false )
+        m_Unavailable( false ),
+        m_Mutexes( nullptr )
 {}
 
 
@@ -168,6 +165,8 @@ LIB_TREE_NODE_UNIT::LIB_TREE_NODE_UNIT( LIB_TREE_NODE* aParent, LIB_TREE_ITEM* a
     m_Name = aItem->GetUnitName( aUnit );
 
     m_IntrinsicRank = -aUnit;
+
+    m_Mutexes = m_Parent->m_Mutexes;
 }
 
 
@@ -214,6 +213,8 @@ LIB_TREE_NODE_ITEM::LIB_TREE_NODE_ITEM( LIB_TREE_NODE* aParent, LIB_TREE_ITEM* a
         for( int u = 1; u <= aItem->GetSubUnitCount(); ++u )
             AddUnit( aItem, u );
     }
+
+    m_Mutexes = m_Parent->m_Mutexes;
 }
 
 
@@ -252,14 +253,13 @@ void LIB_TREE_NODE_ITEM::UpdateScore( const std::vector<std::unique_ptr<EDA_COMB
     m_Score = 1;
     m_ExactMatch = false;
 
-    for(unsigned int i = 0; i < aMatchers.size(); ++i)
+    for( unsigned int i = 0; i < aMatchers.size(); ++i )
     {
-        const std::unique_ptr<EDA_COMBINED_MATCHER>& matcher = aMatchers[i];
         bool exact = false;
 
-        mutices[i].lock();
-        int score = matcher->ScoreTerms( m_SearchTerms, &exact );
-        mutices[i].unlock();
+        m_Mutexes->at( i ).lock();
+        int score = aMatchers[i]->ScoreTerms( m_SearchTerms, &exact );
+        m_Mutexes->at( i ).unlock();
 
         if( score == 0 )
         {
@@ -290,6 +290,8 @@ LIB_TREE_NODE_LIBRARY::LIB_TREE_NODE_LIBRARY( LIB_TREE_NODE* aParent, wxString c
 
     // Use the source list, otherwise RebuildSearchTerms wipes it on the next rebuild.
     m_sourceSearchTerms.emplace_back( SEARCH_TERM( aName, 8, true ) );
+
+    m_Mutexes = m_Parent->m_Mutexes;
 }
 
 
@@ -321,14 +323,13 @@ void LIB_TREE_NODE_LIBRARY::UpdateScore( const std::vector<std::unique_ptr<EDA_C
         m_Score = 1;
         m_ExactMatch = false;
 
-        for(unsigned int i = 0; i < aMatchers.size(); ++i)
+        for( unsigned int i = 0; i < aMatchers.size(); ++i )
         {
-            const std::unique_ptr<EDA_COMBINED_MATCHER>& matcher = aMatchers[i];
-
             bool exact = false;
-            mutices[i].lock();
-            int  score = matcher->ScoreTerms( m_SearchTerms, &exact );
-            mutices[i].unlock();
+
+            m_Mutexes->at( i ).lock();
+            int  score = aMatchers[i]->ScoreTerms( m_SearchTerms, &exact );
+            m_Mutexes->at( i ).unlock();
 
             if( score == 0 )
             {
@@ -356,9 +357,11 @@ void LIB_TREE_NODE_LIBRARY::UpdateScore( const std::vector<std::unique_ptr<EDA_C
 }
 
 
-LIB_TREE_NODE_ROOT::LIB_TREE_NODE_ROOT()
+LIB_TREE_NODE_ROOT::LIB_TREE_NODE_ROOT() : m_RootMutexes()
 {
     m_Type = TYPE::ROOT;
+
+    m_Mutexes = &m_RootMutexes;
 }
 
 
@@ -396,8 +399,14 @@ void LIB_TREE_NODE_ROOT::Clear()
 void LIB_TREE_NODE_ROOT::UpdateScore( const std::vector<std::unique_ptr<EDA_COMBINED_MATCHER>>& aMatchers,
                                       std::function<bool( LIB_TREE_NODE& aNode )>* aFilter )
 {
-    mapParallel<std::unique_ptr<LIB_TREE_NODE>>([&] (std::unique_ptr<LIB_TREE_NODE> &child) {
-        child->UpdateScore( aMatchers, aFilter );
-    }, m_Children);
+    std::vector<std::mutex> mutexes( aMatchers.size() );
+    m_RootMutexes.swap( mutexes );
+
+    mapParallel<std::unique_ptr<LIB_TREE_NODE>>(
+            [&]( std::unique_ptr<LIB_TREE_NODE>& child ) 
+            {
+                child->UpdateScore( aMatchers, aFilter );
+            },
+            m_Children);
 }
 
