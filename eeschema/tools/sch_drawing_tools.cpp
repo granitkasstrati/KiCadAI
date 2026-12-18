@@ -1443,6 +1443,8 @@ int SCH_DRAWING_TOOLS::SingleClickPlace( const TOOL_EVENT& aEvent )
     case SCH_BUS_WIRE_ENTRY_T:
         previewItem = new SCH_BUS_WIRE_ENTRY( cursorPos );
         previewItem->SetParent( screen );
+        static_cast<SCH_BUS_ENTRY_BASE*>(previewItem)->SetSize( 
+            VECTOR2I( m_frame->Schematic().Settings().m_DefaultBusEntrySize, m_frame->Schematic().Settings().m_DefaultBusEntrySize ) );
         description = _( "Add Wire to Bus Entry" );
         allowRepeat = true;
         break;

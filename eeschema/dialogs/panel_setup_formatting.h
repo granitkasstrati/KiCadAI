@@ -50,6 +50,8 @@ private:
 
     UNIT_BINDER        m_pinSymbolSize;
     UNIT_BINDER        m_connectionGridSize;
+
+    UNIT_BINDER        m_busEntrySize;
 };
 
 

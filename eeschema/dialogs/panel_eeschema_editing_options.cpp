@@ -66,7 +66,8 @@ PANEL_EESCHEMA_EDITING_OPTIONS::PANEL_EESCHEMA_EDITING_OPTIONS( wxWindow* aWindo
                                                                 wxWindow* aEventSource ) :
         PANEL_EESCHEMA_EDITING_OPTIONS_BASE( aWindow ),
         m_hPitch( aUnitsProvider, aEventSource, m_hPitchLabel, m_hPitchCtrl, m_hPitchUnits ),
-        m_vPitch( aUnitsProvider, aEventSource, m_vPitchLabel, m_vPitchCtrl, m_vPitchUnits )
+        m_vPitch( aUnitsProvider, aEventSource, m_vPitchLabel, m_vPitchCtrl, m_vPitchUnits ),
+        m_busEntrySize( aUnitsProvider, aEventSource, m_busEntrySizeLabel, m_busEntrySizeCtrl, m_busEntrySizeUnits )
 {
     // Make the color swatch show "Clear Color" instead
     m_borderColorSwatch->SetDefaultColor( COLOR4D::UNSPECIFIED );
@@ -125,6 +126,8 @@ void PANEL_EESCHEMA_EDITING_OPTIONS::loadEEschemaSettings( EESCHEMA_SETTINGS* aC
     m_checkAllowUnconstrainedPinSwaps->SetValue( aCfg->m_Input.allow_unconstrained_pin_swaps );
 
     m_choicePower->SetSelection( static_cast<int>( aCfg->m_Drawing.new_power_symbols ) );
+
+    m_busEntrySize.SetDoubleValue( aCfg->m_Drawing.default_bus_entry_size * schIUScale.IU_PER_MILS );
 }
 
 
@@ -157,14 +160,16 @@ bool PANEL_EESCHEMA_EDITING_OPTIONS::TransferDataFromWindow()
         cfg->m_AutoplaceFields.allow_rejustify = m_checkAutoplaceJustify->GetValue();
         cfg->m_AutoplaceFields.align_to_grid = m_checkAutoplaceAlign->GetValue();
 
-    cfg->m_Input.drag_is_move = !m_mouseDragIsDrag->GetValue();
-    cfg->m_Selection.select_pin_selects_symbol = m_cbPinSelectionOpt->GetValue();
+        cfg->m_Input.drag_is_move = !m_mouseDragIsDrag->GetValue();
+        cfg->m_Selection.select_pin_selects_symbol = m_cbPinSelectionOpt->GetValue();
 
         cfg->m_Drawing.auto_start_wires = m_cbAutoStartWires->GetValue();
         cfg->m_Input.esc_clears_net_highlight = m_escClearsNetHighlight->GetValue();
         cfg->m_AnnotatePanel.automatic = m_checkAutoAnnotate->GetValue();
         cfg->m_Drawing.auto_place_sheet_pins = m_checkAutoPlaceSheetPins->GetValue();
         cfg->m_Input.allow_unconstrained_pin_swaps = m_checkAllowUnconstrainedPinSwaps->GetValue();
+
+        cfg->m_Drawing.default_bus_entry_size = m_busEntrySize.GetDoubleValue() / schIUScale.IU_PER_MILS;
     }
 
     return true;

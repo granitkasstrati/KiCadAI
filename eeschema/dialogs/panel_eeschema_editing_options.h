@@ -43,6 +43,8 @@ private:
 private:
     UNIT_BINDER     m_hPitch;
     UNIT_BINDER     m_vPitch;
+    
+    UNIT_BINDER     m_busEntrySize;
 };
 
 

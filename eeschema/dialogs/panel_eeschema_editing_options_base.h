@@ -22,10 +22,10 @@
 #include <wx/choice.h>
 #include <wx/sizer.h>
 #include <wx/checkbox.h>
+#include <wx/textctrl.h>
 #include <wx/gbsizer.h>
 #include <wx/panel.h>
 #include <wx/simplebook.h>
-#include <wx/textctrl.h>
 #include <wx/spinctrl.h>
 
 ///////////////////////////////////////////////////////////////////////////
@@ -58,6 +58,9 @@ class PANEL_EESCHEMA_EDITING_OPTIONS_BASE : public RESETTABLE_PANEL
 		COLOR_SWATCH* m_backgroundColorSwatch;
 		wxStaticText* m_powerSymbolLabel;
 		wxChoice* m_choicePower;
+		wxStaticText* m_busEntrySizeLabel;
+		wxTextCtrl* m_busEntrySizeCtrl;
+		wxStaticText* m_busEntrySizeUnits;
 		wxStaticText* m_selectionLabel;
 		wxStaticLine* m_staticline5;
 		wxCheckBox* m_cbPinSelectionOpt;

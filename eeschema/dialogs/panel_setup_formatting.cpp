@@ -34,7 +34,8 @@ PANEL_SETUP_FORMATTING::PANEL_SETUP_FORMATTING( wxWindow* aWindow, SCH_EDIT_FRAM
         m_textSize( aFrame, m_textSizeLabel, m_textSizeCtrl, m_textSizeUnits ),
         m_lineWidth( aFrame, m_lineWidthLabel, m_lineWidthCtrl, m_lineWidthUnits ),
         m_pinSymbolSize( aFrame, m_pinSymbolSizeLabel, m_pinSymbolSizeCtrl, m_pinSymbolSizeUnits ),
-        m_connectionGridSize( aFrame, m_connectionGridLabel, m_connectionGridCtrl, m_connectionGridUnits )
+        m_connectionGridSize( aFrame, m_connectionGridLabel, m_connectionGridCtrl, m_connectionGridUnits ),
+        m_busEntrySize( aFrame, m_busEntrySizeLabel, m_busEntrySizeCtrl, m_busEntrySizeUnits )
 {
     wxSize minSize = m_dashLengthCtrl->GetMinSize();
     int    minWidth = m_dashLengthCtrl->GetTextExtent( wxT( "XXX.XXX" ) ).GetWidth();
@@ -69,6 +70,7 @@ void PANEL_SETUP_FORMATTING::transferSettingsToWindow( SCHEMATIC_SETTINGS& aSett
     m_choiceJunctionDotSize->SetSelection( aSettings.m_JunctionSizeChoice );
     m_choiceHopOverSize->SetSelection( aSettings.m_HopOverSizeChoice );
     m_connectionGridSize.SetValue( aSettings.m_ConnectionGridSize );
+    m_busEntrySize.SetValue( aSettings.m_DefaultBusEntrySize );
 
     m_showIntersheetsReferences->SetValue( aSettings.m_IntersheetRefsShow );
     m_radioFormatStandard->SetValue( !aSettings.m_IntersheetRefsFormatShort );
@@ -130,6 +132,7 @@ bool PANEL_SETUP_FORMATTING::TransferDataFromWindow()
     settings.m_PinSymbolSize = m_pinSymbolSize.GetIntValue();
     settings.m_ShowDNPMarkers = m_showDNPMarkers->GetValue();
     settings.m_ConnectionGridSize = m_connectionGridSize.GetIntValue();
+    settings.m_DefaultBusEntrySize = m_busEntrySize.GetIntValue();
 
     if( m_choiceJunctionDotSize->GetSelection() != wxNOT_FOUND )
         settings.m_JunctionSizeChoice = m_choiceJunctionDotSize->GetSelection();

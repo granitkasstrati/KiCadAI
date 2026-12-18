@@ -152,6 +152,7 @@ public:
     {
         int                 default_bus_thickness;
         int                 default_junction_size;
+        double              default_bus_entry_size;
         int                 default_line_thickness;
         int                 default_repeat_offset_x;
         int                 default_repeat_offset_y;

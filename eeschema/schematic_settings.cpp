@@ -65,6 +65,7 @@ SCHEMATIC_SETTINGS::SCHEMATIC_SETTINGS( JSON_SETTINGS* aParent, const std::strin
         m_LabelSizeRatio( DEFAULT_LABEL_SIZE_RATIO ),
         m_TextOffsetRatio( DEFAULT_TEXT_OFFSET_RATIO ),
         m_PinSymbolSize( DEFAULT_TEXT_SIZE * schIUScale.IU_PER_MILS / 2 ),
+        m_DefaultBusEntrySize ( DEFAULT_SCH_ENTRY_SIZE * schIUScale.IU_PER_MILS ),
         m_JunctionSizeChoice( 3 ),
         m_HopOverSizeChoice( 0 ),
         m_ShowDNPMarkers( true ),
@@ -94,6 +95,7 @@ SCHEMATIC_SETTINGS::SCHEMATIC_SETTINGS( JSON_SETTINGS* aParent, const std::strin
     int defaultLineThickness = cfg ? cfg->m_Drawing.default_line_thickness : DEFAULT_LINE_WIDTH_MILS;
     int defaultTextSize = cfg ? cfg->m_Drawing.default_text_size : DEFAULT_TEXT_SIZE;
     int defaultPinSymbolSize = cfg ? cfg->m_Drawing.pin_symbol_size : DEFAULT_TEXT_SIZE / 2;
+    double defaultBusEntrySize = cfg ? cfg->m_Drawing.default_bus_entry_size : DEFAULT_SCH_ENTRY_SIZE;
     int defaultJunctionSizeChoice = cfg ? cfg->m_Drawing.junction_size_choice : 3;
     int defaultHopOverSizeChoice = cfg ? cfg->m_Drawing.hop_over_size_choice : 0;
     bool defaultIntersheetsRefShow = cfg ? cfg->m_Drawing.intersheets_ref_show : false;
@@ -164,6 +166,10 @@ SCHEMATIC_SETTINGS::SCHEMATIC_SETTINGS( JSON_SETTINGS* aParent, const std::strin
             &m_ConnectionGridSize, schIUScale.MilsToIU( DEFAULT_CONNECTION_GRID_MILS ),
             schIUScale.MilsToIU( MIN_CONNECTION_GRID_MILS ), schIUScale.MilsToIU( 10000 ),
             1 / schIUScale.IU_PER_MILS ) );
+
+    m_params.emplace_back( new PARAM<int>( "drawing.default_bus_entry_size",
+            &m_DefaultBusEntrySize, static_cast<int>( defaultBusEntrySize * schIUScale.IU_PER_MILS ),
+            schIUScale.MilsToIU( 2 ), schIUScale.MilsToIU( 100 ) ) );
 
     // User choice for junction dot size ( e.g. none = 0, smallest = 1, small = 2, etc )
     m_params.emplace_back( new PARAM<int>( "drawing.junction_size_choice",
