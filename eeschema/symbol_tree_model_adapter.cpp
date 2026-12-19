@@ -134,10 +134,13 @@ void SYMBOL_TREE_MODEL_ADAPTER::AddLibraries( SCH_BASE_FRAME* aFrame )
 
     bool anyLoaded = false;
 
+    std::mutex libraryStatusLock;
     mapParallel<wxString>(
             [&]( wxString &lib ) 
             {
+                libraryStatusLock.lock();
                 std::optional<LIB_STATUS> status = m_adapter->GetLibraryStatus( lib );
+                libraryStatusLock.unlock();
 
                 if( status && status->load_status == LOAD_STATUS::LOAD_ERROR )
                     return;

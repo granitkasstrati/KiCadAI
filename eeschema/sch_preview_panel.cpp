@@ -96,6 +96,17 @@ void SCH_PREVIEW_PANEL::OnShow()
     //m_view->RecacheAllItems();
 }
 
+void SCH_PREVIEW_PANEL::setDefaultLayerOrder()
+{
+    for( int i = 0; (unsigned) i < sizeof( SCH_LAYER_ORDER ) / sizeof( int ); ++i )
+    {
+        int layer = SCH_LAYER_ORDER[i];
+        wxASSERT( layer < KIGFX::VIEW::VIEW_MAX_LAYERS );
+
+        m_view->SetLayerOrder( layer, i, false );
+    }
+    m_view->SortOrderedLayers();
+}
 
 void SCH_PREVIEW_PANEL::setDefaultLayerDeps()
 {

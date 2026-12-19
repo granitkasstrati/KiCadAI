@@ -273,8 +273,6 @@ FOOTPRINT_PREVIEW_PANEL* FOOTPRINT_PREVIEW_PANEL::New( KIWAY* aKiway, wxWindow* 
     FOOTPRINT_PREVIEW_PANEL* panel = new FOOTPRINT_PREVIEW_PANEL( aKiway, aParent, aUnitsProvider,
                                                                   std::move( gal_opts ), galType );
 
-    panel->UpdateColors();
-
     const GRID_SETTINGS& gridCfg = cfg->m_Window.grid;
 
     panel->GetGAL()->SetGridVisibility( gridCfg.show );
