@@ -215,7 +215,8 @@ std::vector<LIB_SYMBOL*> SYMBOL_LIBRARY_ADAPTER::GetSymbols( const wxString& aNi
     for( LIB_SYMBOL* symbol : symbols )
     {
         LIB_ID id = symbol->GetLibId();
-        if( !symbol->GetLibNickname().IsSameAs( lib->row->Nickname() ) ) {
+        if( !symbol->GetLibNickname().IsSameAs( lib->row->Nickname() ) )
+        {
             id.SetLibNickname( lib->row->Nickname() );
             symbol->SetLibId( id );
         }

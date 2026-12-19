@@ -66,8 +66,8 @@ DIALOG_SYMBOL_CHOOSER::DIALOG_SYMBOL_CHOOSER( SCH_BASE_FRAME* aParent, const LIB
         SetTitle( _( "Choose Power Symbol" ) );
 
     m_originalTitle = GetTitle();
-
     SetTitle( m_originalTitle + wxString::Format( _( " (%d items loaded)" ), m_chooserPanel->GetItemCount() ) );
+
     m_chooserPanel->Adapter()->RegisterLazyLoadHandler( std::bind( &DIALOG_SYMBOL_CHOOSER::onLazyLoadUpdate, this ) );
 
     wxBoxSizer* buttonsSizer = new wxBoxSizer( wxHORIZONTAL );

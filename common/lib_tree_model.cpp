@@ -28,8 +28,8 @@
 #include <lib_tree_item.h>
 #include <pgm_base.h>
 #include <string_utils.h>
+#include <multithreading.h>
 
-#include "multithreading.h"
 
 void LIB_TREE_NODE::RebuildSearchTerms( const std::vector<wxString>& aShownColumns )
 {
@@ -257,9 +257,11 @@ void LIB_TREE_NODE_ITEM::UpdateScore( const std::vector<std::unique_ptr<EDA_COMB
     {
         bool exact = false;
 
-        m_Mutexes->at( i ).lock();
-        int score = aMatchers[i]->ScoreTerms( m_SearchTerms, &exact );
-        m_Mutexes->at( i ).unlock();
+        int score;
+        {
+            std::scoped_lock lock( m_Mutexes->at( i ) );
+            score = aMatchers[i]->ScoreTerms( m_SearchTerms, &exact );
+        }
 
         if( score == 0 )
         {
@@ -327,9 +329,11 @@ void LIB_TREE_NODE_LIBRARY::UpdateScore( const std::vector<std::unique_ptr<EDA_C
         {
             bool exact = false;
 
-            m_Mutexes->at( i ).lock();
-            int  score = aMatchers[i]->ScoreTerms( m_SearchTerms, &exact );
-            m_Mutexes->at( i ).unlock();
+            int score;
+            {
+                std::scoped_lock lock( m_Mutexes->at( i ) );
+                score = aMatchers[i]->ScoreTerms( m_SearchTerms, &exact );
+            }
 
             if( score == 0 )
             {
@@ -357,7 +361,8 @@ void LIB_TREE_NODE_LIBRARY::UpdateScore( const std::vector<std::unique_ptr<EDA_C
 }
 
 
-LIB_TREE_NODE_ROOT::LIB_TREE_NODE_ROOT() : m_RootMutexes()
+LIB_TREE_NODE_ROOT::LIB_TREE_NODE_ROOT() :
+        m_RootMutexes()
 {
     m_Type = TYPE::ROOT;
 
@@ -402,11 +407,11 @@ void LIB_TREE_NODE_ROOT::UpdateScore( const std::vector<std::unique_ptr<EDA_COMB
     std::vector<std::mutex> mutexes( aMatchers.size() );
     m_RootMutexes.swap( mutexes );
 
-    mapParallel<std::unique_ptr<LIB_TREE_NODE>>(
-            [&]( std::unique_ptr<LIB_TREE_NODE>& child ) 
+    MapParallel<std::unique_ptr<LIB_TREE_NODE>>(
+            [&]( std::unique_ptr<LIB_TREE_NODE>& child )
             {
                 child->UpdateScore( aMatchers, aFilter );
             },
-            m_Children);
+            m_Children );
 }
 

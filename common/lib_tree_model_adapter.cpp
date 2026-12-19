@@ -44,8 +44,8 @@
 #include <wx/dc.h>
 #include <wx/log.h>
 #include <string_utils.h>
+#include <multithreading.h>
 
-#include "multithreading.h"
 
 static const int kDataViewIndent = 20;
 
@@ -1376,20 +1376,20 @@ void recursiveDescent( LIB_TREE_NODE& aNode, const std::function<int( const LIB_
 void recursiveDescentHelper( LIB_TREE_NODE& aNode, const std::function<int( const LIB_TREE_NODE* )>& f )
 {
     bool end = false;
-    mapParallel<std::unique_ptr<LIB_TREE_NODE>>(
+    MapParallel<std::unique_ptr<LIB_TREE_NODE>>(
             [&]( std::unique_ptr<LIB_TREE_NODE>& node )
             {
-                if( end ) 
+                if( end )
                     return;
 
                 int r = f( node.get() );
 
-                if( r == 0 ) 
+                if( r == 0 )
                 {
                     end = true;
                     return;
-                } 
-                else if( r == -1 ) 
+                }
+                else if( r == -1 )
                 {
                     return;
                 }
@@ -1406,59 +1406,60 @@ const LIB_TREE_NODE* LIB_TREE_MODEL_ADAPTER::showResults()
 
     // Expand parents of leaf nodes with some level of matching
     recursiveDescentHelper( m_tree,
-            [&]( const LIB_TREE_NODE* n )
-            {
-                if( n->m_Type == LIB_TREE_NODE::TYPE::ITEM && n->m_Score > 1 )
-                {
-                    // Mirror the sort order (see LIB_TREE_NODE::Compare): an exact match
-                    // outranks any score, otherwise the higher score wins.  Otherwise the
-                    // view would scroll to a high-scoring item that isn't at the top.
-                    if( !firstMatch )
-                        firstMatch = n;
-                    else if( n->m_ExactMatch && !firstMatch->m_ExactMatch )
-                        firstMatch = n;
-                    else if( n->m_ExactMatch == firstMatch->m_ExactMatch && n->m_Score > firstMatch->m_Score )
-                        firstMatch = n;
+                            [&]( const LIB_TREE_NODE* n )
+                            {
+                                if( n->m_Type == LIB_TREE_NODE::TYPE::ITEM && n->m_Score > 1 )
+                                {
+                                    // Mirror the sort order (see LIB_TREE_NODE::Compare): an exact match
+                                    // outranks any score, otherwise the higher score wins.  Otherwise the
+                                    // view would scroll to a high-scoring item that isn't at the top.
+                                    if( !firstMatch )
+                                        firstMatch = n;
+                                    else if( n->m_ExactMatch && !firstMatch->m_ExactMatch )
+                                        firstMatch = n;
+                                    else if( n->m_ExactMatch == firstMatch->m_ExactMatch
+                                             && n->m_Score > firstMatch->m_Score )
+                                        firstMatch = n;
 
-                    m_widget->ExpandAncestors( ToItem( n ) );
-                }
+                                    m_widget->ExpandAncestors( ToItem( n ) );
+                                }
 
-                return 1; // keep going to expand ancestors of all found items
-            } );
+                                return 1; // keep going to expand ancestors of all found items
+                            } );
 
     // If no matches, find and show the preselect node
     if( !firstMatch && m_preselect_lib_id.IsValid() )
     {
         recursiveDescentHelper( m_tree,
-                [&]( const LIB_TREE_NODE* n )
-                {
-                    // Don't match the recent and already placed libraries
-                    if( n->m_Name.StartsWith( "-- " ) )
-                        return -1; // Skip this node and its children
+                                [&]( const LIB_TREE_NODE* n )
+                                {
+                                    // Don't match the recent and already placed libraries
+                                    if( n->m_Name.StartsWith( "-- " ) )
+                                        return -1; // Skip this node and its children
 
-                    // A row the filter hides has no native row to select
-                    if( n->m_Score <= 0 )
-                        return -1;
+                                    // A row the filter hides has no native row to select
+                                    if( n->m_Score <= 0 )
+                                        return -1;
 
-                    if( n->m_Type == LIB_TREE_NODE::TYPE::ITEM
-                              && ( n->m_Children.empty() || !m_preselect_unit )
-                              && m_preselect_lib_id == n->m_LibId )
-                    {
-                        firstMatch = n;
-                        m_widget->ExpandAncestors( ToItem( n ) );
-                        return 0;
-                    }
-                    else if( n->m_Type == LIB_TREE_NODE::TYPE::UNIT
-                              && ( m_preselect_unit && m_preselect_unit == n->m_Unit )
-                              && m_preselect_lib_id == n->m_Parent->m_LibId )
-                    {
-                        firstMatch = n;
-                        m_widget->ExpandAncestors( ToItem( n ) );
-                        return 0;
-                    }
+                                    if( n->m_Type == LIB_TREE_NODE::TYPE::ITEM
+                                        && ( n->m_Children.empty() || !m_preselect_unit )
+                                        && m_preselect_lib_id == n->m_LibId )
+                                    {
+                                        firstMatch = n;
+                                        m_widget->ExpandAncestors( ToItem( n ) );
+                                        return 0;
+                                    }
+                                    else if( n->m_Type == LIB_TREE_NODE::TYPE::UNIT
+                                             && ( m_preselect_unit && m_preselect_unit == n->m_Unit )
+                                             && m_preselect_lib_id == n->m_Parent->m_LibId )
+                                    {
+                                        firstMatch = n;
+                                        m_widget->ExpandAncestors( ToItem( n ) );
+                                        return 0;
+                                    }
 
-                    return 1;
-                } );
+                                    return 1;
+                                } );
     }
 
     // If still no matches expand a single library if there is only one
@@ -1476,20 +1477,20 @@ const LIB_TREE_NODE* LIB_TREE_MODEL_ADAPTER::showResults()
             return nullptr;
 
         recursiveDescentHelper( m_tree,
-                [&]( const LIB_TREE_NODE* n )
-                {
-                    if( n->m_Score <= 0 )
-                        return -1;
+                                [&]( const LIB_TREE_NODE* n )
+                                {
+                                    if( n->m_Score <= 0 )
+                                        return -1;
 
-                    if( n->m_Type == LIB_TREE_NODE::TYPE::ITEM )
-                    {
-                        firstMatch = n;
-                        m_widget->ExpandAncestors( ToItem( n ) );
-                        return 0;
-                    }
+                                    if( n->m_Type == LIB_TREE_NODE::TYPE::ITEM )
+                                    {
+                                        firstMatch = n;
+                                        m_widget->ExpandAncestors( ToItem( n ) );
+                                        return 0;
+                                    }
 
-                    return 1;
-                } );
+                                    return 1;
+                                } );
     }
 
     return firstMatch;
