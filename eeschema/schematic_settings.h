@@ -93,6 +93,7 @@ public:
     double    m_LabelSizeRatio;
     double    m_TextOffsetRatio;
     int       m_PinSymbolSize;
+    int       m_DefaultBusEntrySize;
 
     int       m_JunctionSizeChoice;     // none = 0, smallest = 1, small = 2, etc.
     int       m_HopOverSizeChoice;      // none = 0, smallest = 1, etc.

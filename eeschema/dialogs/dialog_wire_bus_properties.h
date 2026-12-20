@@ -43,6 +43,7 @@ private:
 
     UNIT_BINDER           m_wireWidth;
     UNIT_BINDER           m_junctionSize;
+    UNIT_BINDER           m_busEntrySize;
 
     void resetDefaults( wxCommandEvent& event ) override;
 };

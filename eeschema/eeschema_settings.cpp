@@ -358,6 +358,9 @@ EESCHEMA_SETTINGS::EESCHEMA_SETTINGS() :
     m_params.emplace_back( new PARAM<int>( "drawing.default_junction_size",
             &m_Drawing.default_junction_size, DEFAULT_JUNCTION_DIAM ) );
 
+    m_params.emplace_back( new PARAM<double>( "drawing.default_bus_entry_size",
+            &m_Drawing.default_bus_entry_size, DEFAULT_SCH_ENTRY_SIZE ) );
+
     m_params.emplace_back( new PARAM<int>( "drawing.pin_symbol_size",
             &m_Drawing.pin_symbol_size, DEFAULT_TEXT_SIZE / 2 ) );
 

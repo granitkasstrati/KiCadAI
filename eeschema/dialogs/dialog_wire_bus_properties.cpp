@@ -38,7 +38,8 @@ DIALOG_WIRE_BUS_PROPERTIES::DIALOG_WIRE_BUS_PROPERTIES( SCH_EDIT_FRAME* aParent,
         m_frame( aParent ),
         m_items( aItems ),
         m_wireWidth( aParent, m_staticTextWidth, m_lineWidth, m_staticWidthUnits ),
-        m_junctionSize( aParent, m_dotSizeLabel, m_dotSizeCtrl, m_dotSizeUnits )
+        m_junctionSize( aParent, m_dotSizeLabel, m_dotSizeCtrl, m_dotSizeUnits ),
+        m_busEntrySize( aParent, m_busEntrySizeLabel, m_busEntrySizeCtrl, m_busEntrySizeUnits )
 {
     m_colorSwatch->SetDefaultColor( COLOR4D::UNSPECIFIED );
 
@@ -67,6 +68,7 @@ bool DIALOG_WIRE_BUS_PROPERTIES::TransferDataToWindow()
     STROKE_PARAMS stroke;
     COLOR4D       color;
     int           dotSize = -1;     // set value to "not found"
+    VECTOR2I      busEntrySize( -1, -1 );
 
     for( SCH_ITEM* item : m_items )
     {
@@ -74,6 +76,11 @@ bool DIALOG_WIRE_BUS_PROPERTIES::TransferDataToWindow()
         {
             stroke = item->GetStroke();
             color = stroke.GetColor();
+            if( item->Type() == SCH_BUS_WIRE_ENTRY_T )
+            {
+                SCH_BUS_ENTRY_BASE* busEntry = static_cast<SCH_BUS_ENTRY_BASE*>( item );
+                busEntrySize = busEntry->GetSize();
+            }
         }
         else
         {
@@ -158,6 +165,28 @@ bool DIALOG_WIRE_BUS_PROPERTIES::TransferDataToWindow()
         m_junctionSize.SetValue( INDETERMINATE_ACTION );
     }
 
+    if( std::all_of( m_items.begin(), m_items.end(),
+                     [&]( const SCH_ITEM* item )
+                     {
+                         return item->Type() != SCH_BUS_WIRE_ENTRY_T
+                                || static_cast<const SCH_BUS_ENTRY_BASE*>( item )->GetSize() == busEntrySize;
+                     } ) )
+    {
+        if( busEntrySize.x >= 0 && busEntrySize.y >= 0)
+        {
+            m_busEntrySize.SetValue( busEntrySize.x );
+        }
+        else
+        {
+            m_busEntrySize.Enable( false );
+            m_busEntrySize.SetValue( INDETERMINATE_ACTION );
+        }
+    }
+    else
+    {
+        m_busEntrySize.SetValue( INDETERMINATE_STYLE );
+    }
+
     return true;
 }
 
@@ -168,6 +197,7 @@ void DIALOG_WIRE_BUS_PROPERTIES::resetDefaults( wxCommandEvent& event )
     m_colorSwatch->SetSwatchColor( COLOR4D::UNSPECIFIED, false );
     m_typeCombo->SetStringSelection( DEFAULT_WIRE_STYLE_LABEL );
     m_junctionSize.SetValue( 0 );
+    m_busEntrySize.SetValue( schIUScale.MilsToIU( DEFAULT_SCH_ENTRY_SIZE ));
 
     Refresh();
 }
@@ -218,6 +248,16 @@ bool DIALOG_WIRE_BUS_PROPERTIES::TransferDataFromWindow()
                     static_cast<SCH_LINE*>( item )->SetLineColor( color );
                 else if( dynamic_cast<SCH_BUS_ENTRY_BASE*>( item ) )
                     static_cast<SCH_BUS_ENTRY_BASE*>( item )->SetBusEntryColor( color );
+            }
+
+            if ( item->Type() == SCH_BUS_WIRE_ENTRY_T )
+            {
+                if( !m_busEntrySize.IsIndeterminate() )
+                {
+                    static_cast<SCH_BUS_ENTRY_BASE*>( item )->SetSize( VECTOR2I(
+                        static_cast<int>(m_busEntrySize.GetValue()), 
+                        static_cast<int>(m_busEntrySize.GetValue())) );
+                }
             }
         }
         else

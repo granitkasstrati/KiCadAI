@@ -1,5 +1,5 @@
 ///////////////////////////////////////////////////////////////////////////
-// C++ code generated with wxFormBuilder (version 4.2.1-0-g80c4cb6a)
+// C++ code generated with wxFormBuilder (version 4.2.1-0-g80c4cb6)
 // http://www.wxformbuilder.org/
 //
 // PLEASE DO *NOT* EDIT THIS FILE!
@@ -73,6 +73,9 @@ class PANEL_SETUP_FORMATTING_BASE : public wxPanel
 		wxStaticText* m_connectionGridLabel;
 		wxTextCtrl* m_connectionGridCtrl;
 		wxStaticText* m_connectionGridUnits;
+		wxStaticText* m_busEntrySizeLabel;
+		wxTextCtrl* m_busEntrySizeCtrl;
+		wxStaticText* m_busEntrySizeUnits;
 		wxStaticText* m_staticText29;
 		wxStaticLine* m_staticline4;
 		wxCheckBox* m_showIntersheetsReferences;
