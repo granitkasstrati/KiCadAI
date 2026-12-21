@@ -481,6 +481,7 @@ void JOBS_GRID_TRICKS::doPopupSelection( wxCommandEvent& event )
     }
     else
     {
+        getSelectedArea();
         GRID_TRICKS::doPopupSelection( event );
     }
 }
@@ -565,6 +566,8 @@ void PANEL_JOBSET::RemoveDestination( PANEL_DESTINATION* aPanel )
     Layout();
 
     m_jobsFile->RemoveDestination( output );
+    m_jobsFile->SetDirty();
+    UpdateTitle();
 }
 
 
@@ -733,6 +736,9 @@ void PANEL_JOBSET::OnGridCellChange( wxGridEvent& aEvent )
 
     if( col == COL_DESCR )
         m_jobsFile->GetJobs()[row].SetDescription( m_jobsGrid->GetCellValue( row, col ) );
+
+    m_jobsFile->SetDirty();
+    UpdateTitle();
 }
 
 
@@ -825,6 +831,7 @@ void PANEL_JOBSET::OnJobButtonDelete( wxCommandEvent& aEvent )
                 m_jobsFile->RemoveJob( row );
                 m_jobsGrid->DeleteRows( row, 1 );
             } );
+    UpdateTitle();
 }
 
 
@@ -862,6 +869,7 @@ void PANEL_JOBSET::OnAddDestinationClick( wxCommandEvent& aEvent )
                 {
                     Freeze();
                     addDestinationPanel( destination );
+                    UpdateTitle();
                     Thaw();
                 }
                 else
