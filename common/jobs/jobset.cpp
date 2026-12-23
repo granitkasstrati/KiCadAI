@@ -171,6 +171,13 @@ void JOBSET_DESTINATION::SetDescription( const wxString& aDescription )
 }
 
 
+void JOBSET_DESTINATION::DuplicateJob( const wxString& aOriginalID, const wxString& aCopyID )
+{
+    if( alg::contains( m_only, aOriginalID ) )
+        m_only.push_back( aCopyID );
+}
+
+
 bool JOBSET_JOB::operator==( const JOBSET_JOB & rhs ) const
 {
     return rhs.m_type == m_type;
@@ -265,6 +272,31 @@ void JOBSET::RemoveJob( size_t aJobIdx )
 {
 	m_jobs.erase( m_jobs.begin() + aJobIdx );
 	SetDirty();
+}
+
+
+void JOBSET::DuplicateJob( size_t aJobIdx, size_t aJobInsertIdx )
+{
+    wxCHECK( aJobIdx < m_jobs.size() && aJobInsertIdx <= m_jobs.size(), /* void */ );
+
+    JOBSET_JOB     original = m_jobs[aJobIdx];
+    nlohmann::json json;
+    to_json( json, original );
+
+    JOBSET_JOB copy;
+    from_json( json, copy );
+
+    const wxString copySuffix = _( "(copy)" );
+    if( !copy.GetDescription().EndsWith( copySuffix ) )
+        copy.SetDescription( copy.GetDescription() + " " + copySuffix );
+    copy.m_id = KIID().AsString();
+
+    m_jobs.insert( m_jobs.begin() + aJobInsertIdx, copy );
+
+    for( JOBSET_DESTINATION& destination : GetDestinations() )
+        destination.DuplicateJob( original.m_id, copy.m_id );
+
+    SetDirty();
 }
 
 

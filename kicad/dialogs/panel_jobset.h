@@ -48,7 +48,8 @@ class JOBS_GRID_TRICKS : public GRID_TRICKS
     enum
     {
         JOB_DESCRIPTION = GRIDTRICKS_FIRST_CLIENT_ID,
-        JOB_PROPERTIES
+        JOB_PROPERTIES,
+        DUPLICATE_JOB
     };
 
 public:
@@ -59,6 +60,7 @@ public:
 protected:
     void showPopupMenu( wxMenu& menu, wxGridEvent& aEvent ) override;
     void doPopupSelection( wxCommandEvent& event ) override;
+    void onKeyDown( wxKeyEvent& ev ) override;
 
     bool handleDoubleClick( wxGridEvent& aEvent ) override;
 
@@ -87,6 +89,7 @@ public:
     JOBSET* GetJobsFile() { return m_jobsFile.get(); }
 
     bool OpenJobOptionsForListItem( size_t aItemIndex );
+    void DuplicateSelectedJobs( const wxArrayInt& aSelectedRows );
     void OnJobButtonDelete( wxCommandEvent& aEvent ) override;
 
     std::vector<PANEL_DESTINATION*> GetDestinationPanels();

@@ -444,6 +444,7 @@ void JOBS_GRID_TRICKS::showPopupMenu( wxMenu& menu, wxGridEvent& aEvent )
 
     menu.Append( JOB_DESCRIPTION, _( "Edit Job Description" ) );
     menu.Append( JOB_PROPERTIES, _( "Edit Job Settings..." ) );
+    menu.Append( DUPLICATE_JOB, _( "Duplicate Job" ) + "\tCtrl+D", _( "Duplicate selected jobs" ) );
     menu.AppendSeparator();
     menu.Append( GRIDTRICKS_ID_COPY, _( "Copy" ) + "\tCtrl+C", _( "Copy selected cells to clipboard" ) );
     menu.Append( GRIDTRICKS_ID_DELETE, _( "Delete" ) + "\tDel", _( "Delete selected jobs" ) );
@@ -451,6 +452,7 @@ void JOBS_GRID_TRICKS::showPopupMenu( wxMenu& menu, wxGridEvent& aEvent )
 
     menu.Enable( JOB_DESCRIPTION, selectedRows.size() == 1 );
     menu.Enable( JOB_PROPERTIES, selectedRows.size() == 1 );
+    menu.Enable( DUPLICATE_JOB, selectedRows.size() > 0 );
     menu.Enable( GRIDTRICKS_ID_DELETE, selectedRows.size() > 0 );
 
     m_grid->PopupMenu( &menu );
@@ -474,6 +476,11 @@ void JOBS_GRID_TRICKS::doPopupSelection( wxCommandEvent& event )
         if( selectedRows.size() > 0 )
             m_parent->OpenJobOptionsForListItem( selectedRows[0] );
     }
+    else if( event.GetId() == DUPLICATE_JOB )
+    {
+        if( selectedRows.size() > 0 )
+            m_parent->DuplicateSelectedJobs( selectedRows );
+    }
     else if( event.GetId() == GRIDTRICKS_ID_DELETE )
     {
         wxCommandEvent dummy;
@@ -481,7 +488,23 @@ void JOBS_GRID_TRICKS::doPopupSelection( wxCommandEvent& event )
     }
     else
     {
+        getSelectedArea();
         GRID_TRICKS::doPopupSelection( event );
+    }
+}
+
+
+void JOBS_GRID_TRICKS::onKeyDown( wxKeyEvent& ev )
+{
+    if( ev.GetModifiers() == wxMOD_CONTROL && ev.GetKeyCode() == 'D' )
+    {
+        m_selectedRows = m_grid->GetSelectedRows();
+        if( m_selectedRows.size() > 0 )
+            m_parent->DuplicateSelectedJobs( m_selectedRows );
+    }
+    else
+    {
+        GRID_TRICKS::onKeyDown( ev );
     }
 }
 
@@ -565,6 +588,8 @@ void PANEL_JOBSET::RemoveDestination( PANEL_DESTINATION* aPanel )
     Layout();
 
     m_jobsFile->RemoveDestination( output );
+    m_jobsFile->SetDirty();
+    UpdateTitle();
 }
 
 
@@ -726,6 +751,42 @@ bool PANEL_JOBSET::OpenJobOptionsForListItem( size_t aItemIndex )
 }
 
 
+void PANEL_JOBSET::DuplicateSelectedJobs( const wxArrayInt& aSelectedRows )
+{
+    if( aSelectedRows.empty() )
+        return;
+
+    std::vector<int> rows( aSelectedRows.begin(), aSelectedRows.end() );
+    std::sort( rows.begin(), rows.end() );
+
+    // Bottom-up, each copy goes right after the end of its contiguous run of selected rows.
+    // Its final position is runEnd + 1 + k, as each of the k selected rows above adds one copy.
+    std::vector<int> copies( rows.size() );
+    int              runEnd = -1;
+
+    for( size_t k = rows.size(); k-- > 0; )
+    {
+        if( k + 1 == rows.size() || rows[k] + 1 != rows[k + 1] )
+            runEnd = rows[k];
+
+        m_jobsFile->DuplicateJob( rows[k], runEnd + 1 );
+
+        copies[k] = runEnd + 1 + static_cast<int>( k );
+    }
+
+    rebuildJobList();
+
+    m_jobsGrid->ClearSelection();
+    m_jobsGrid->SetGridCursor( copies.front(), m_jobsGrid->GetGridCursorCol() ); // topmost copy
+
+    for( int row : copies )
+        m_jobsGrid->SelectRow( row, true );
+
+    m_jobsGrid->MakeCellVisible( copies.front(), m_jobsGrid->GetGridCursorCol() );
+    UpdateTitle();
+}
+
+
 void PANEL_JOBSET::OnGridCellChange( wxGridEvent& aEvent )
 {
     int row = aEvent.GetRow();
@@ -733,6 +794,9 @@ void PANEL_JOBSET::OnGridCellChange( wxGridEvent& aEvent )
 
     if( col == COL_DESCR )
         m_jobsFile->GetJobs()[row].SetDescription( m_jobsGrid->GetCellValue( row, col ) );
+
+    m_jobsFile->SetDirty();
+    UpdateTitle();
 }
 
 
@@ -825,6 +889,7 @@ void PANEL_JOBSET::OnJobButtonDelete( wxCommandEvent& aEvent )
                 m_jobsFile->RemoveJob( row );
                 m_jobsGrid->DeleteRows( row, 1 );
             } );
+    UpdateTitle();
 }
 
 
@@ -862,6 +927,7 @@ void PANEL_JOBSET::OnAddDestinationClick( wxCommandEvent& aEvent )
                 {
                     Freeze();
                     addDestinationPanel( destination );
+                    UpdateTitle();
                     Thaw();
                 }
                 else

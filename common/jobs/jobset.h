@@ -126,6 +126,8 @@ struct KICOMMON_API JOBSET_DESTINATION
     wxString GetDescription() const;
     void SetDescription( const wxString& aDescription );
 
+    void DuplicateJob( const wxString& aOriginalID, const wxString& aCopyID );
+
     wxString GetPathInfo() const;
 
     bool operator==( const JOBSET_DESTINATION& rhs ) const;
@@ -181,6 +183,7 @@ public:
     void MoveJobUp( size_t aJobIdx );
     void MoveJobDown( size_t aJobIdx );
     void RemoveJob( size_t aJobIdx );
+    void DuplicateJob( size_t aJobIdx, size_t aJobInsertIdx );
 
 protected:
     wxString getFileExt() const override;

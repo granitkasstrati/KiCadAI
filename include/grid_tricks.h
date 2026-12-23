@@ -115,7 +115,7 @@ protected:
     void onGridLabelLeftClick( wxGridEvent& event );
     void onGridLabelRightClick( wxGridEvent& event );
     void onPopupSelection( wxCommandEvent& event );
-    void onKeyDown( wxKeyEvent& event );
+    virtual void onKeyDown( wxKeyEvent& event );
     virtual void onCharHook( wxKeyEvent& event );
     void onUpdateUI( wxUpdateUIEvent& event );
     void onGridMotion( wxMouseEvent& event );
