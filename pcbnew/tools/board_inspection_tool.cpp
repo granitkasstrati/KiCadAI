@@ -2826,6 +2826,8 @@ int BOARD_INSPECTION_TOOL::HighlightNet( const TOOL_EVENT& aEvent )
                 }
             }
         }
+
+        m_frame->Update3DView( false, true );
     }
     else if( aEvent.IsAction( &PCB_ACTIONS::highlightNetSelection ) )
     {
@@ -2840,6 +2842,7 @@ int BOARD_INSPECTION_TOOL::HighlightNet( const TOOL_EVENT& aEvent )
         view()->UpdateNetHighlightColors( wasEnabled, temp );
         m_currentlyHighlighted = m_lastHighlighted;
         m_lastHighlighted      = std::move( temp );
+        m_frame->Update3DView( false, true );
     }
     else if( aEvent.IsAction( &PCB_ACTIONS::toggleNetHighlight ) )
     {
@@ -2848,6 +2851,7 @@ int BOARD_INSPECTION_TOOL::HighlightNet( const TOOL_EVENT& aEvent )
         bool                turnOn = highlighted.empty() && !m_currentlyHighlighted.empty();
         settings->SetHighlight( m_currentlyHighlighted, turnOn );
         view()->UpdateNetHighlightColors( wasEnabled, before );
+        m_frame->Update3DView( false, true );
     }
     else    // Highlight the net belonging to the item under the cursor
     {
@@ -2904,6 +2908,7 @@ int BOARD_INSPECTION_TOOL::HighlightNetChain( const TOOL_EVENT& aEvent )
         settings->SetHighlight( false );
         m_currentlyHighlighted.clear();
         view()->UpdateNetHighlightColors( true, before );
+        m_frame->Update3DView( false, true );
         return 0;
     }
 
@@ -2931,6 +2936,7 @@ void BOARD_INSPECTION_TOOL::highlightNetChain( const wxString& aChain )
     settings->SetHighlight( codes, true );
     m_toolMgr->GetView()->UpdateAllLayersColor();
     m_currentlyHighlighted = codes;
+    m_frame->Update3DView( false, true );
 }
 
 

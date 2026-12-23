@@ -23,6 +23,7 @@
 #include <kicad_gl/kiglad.h>    // Must be included first
 
 #include "plugins/3dapi/xv3d_types.h"
+#include "net_highlight_3d.h"
 #include "render_3d_opengl.h"
 #include "../orphaned_gl_objects.h"
 #include "opengl_utils.h"
@@ -82,6 +83,7 @@ RENDER_3D_OPENGL::RENDER_3D_OPENGL( EDA_3D_CANVAS* aCanvas, BOARD_ADAPTER& aAdap
     m_3dModelMap.clear();
 
     m_spheres_gizmo = new SPHERES_GIZMO( 4, 4 );
+    m_netHighlight = std::make_unique<NET_HIGHLIGHT_3D>( *this );
 }
 
 
@@ -585,6 +587,9 @@ bool RENDER_3D_OPENGL::Redraw( bool aIsMoving )
     releaseRetiredRenderPtrs();
 
     std::lock_guard<std::recursive_mutex> lock( m_renderMutex );
+
+    if( m_netHighlight )
+        m_netHighlight->SyncState();
 
     setupMaterials();
 
@@ -1103,6 +1108,9 @@ void RENDER_3D_OPENGL::freeAllLists()
     DELETE_AND_FREE_MAP( m_extrudedBodyLists )
     DELETE_AND_FREE_MAP( m_extrudedPadLists )
     DELETE_AND_FREE_MAP( m_extrudedPegLists )
+
+    if( m_netHighlight )
+        m_netHighlight->Clear();
 }
 
 

@@ -1,0 +1,60 @@
+/*
+ * This program source code file is part of KiCad, a free EDA CAD application.
+ *
+ * Copyright The KiCad Developers, see AUTHORS.txt for contributors.
+ *
+ * This program is free software; you can redistribute it and/or
+ * modify it under the terms of the GNU General Public License
+ * as published by the Free Software Foundation; either version 2
+ * of the License, or (at your option) any later version.
+ *
+ * This program is distributed in the hope that it will be useful,
+ * but WITHOUT ANY WARRANTY; without even the implied warranty of
+ * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+ * GNU General Public License for more details.
+ *
+ * You should have received a copy of the GNU General Public License
+ * along with this program.  If not, see <https://www.gnu.org/licenses/>.
+ */
+
+#ifndef NET_HIGHLIGHT_3D_H
+#define NET_HIGHLIGHT_3D_H
+
+#include <set>
+
+class BOARD;
+class RENDER_3D_OPENGL;
+
+/**
+ * Synchronizes active 2D net-highlight state from the parent PCB editor and
+ * manages cached 3D highlight geometry for the OpenGL renderer.
+ */
+class NET_HIGHLIGHT_3D
+{
+public:
+    explicit NET_HIGHLIGHT_3D( RENDER_3D_OPENGL& aRenderer );
+    ~NET_HIGHLIGHT_3D();
+
+    void Clear();
+
+    /**
+     * Synchronize active highlighted netcodes from the parent 2D PCB editor or BOARD.
+     *
+     * @return true if one or more connected nets are currently highlighted.
+     */
+    bool SyncState();
+
+    bool IsActive() const noexcept { return !m_activeNetCodes.empty(); }
+    const std::set<int>& GetActiveNetCodes() const noexcept { return m_activeNetCodes; }
+    bool IsMeshDirty() const noexcept { return m_meshDirty; }
+
+private:
+    std::set<int> queryHighlightedNets() const;
+
+    RENDER_3D_OPENGL& m_renderer;
+    const BOARD*      m_cachedBoard = nullptr;
+    std::set<int>     m_activeNetCodes;
+    bool              m_meshDirty = false;
+};
+
+#endif // NET_HIGHLIGHT_3D_H
