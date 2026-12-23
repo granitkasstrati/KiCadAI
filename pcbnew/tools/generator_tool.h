@@ -23,6 +23,7 @@
 
 #include <tools/generator_tool_pns_proxy.h>
 #include <pcb_generator.h>
+#include <preview_items/preview_utils.h>
 #include <properties/property_mgr.h>
 
 
@@ -64,6 +65,8 @@ public:
     /// Remove tuning patterns that were deselected without producing any meanders.
     int RemoveDeselectedEmptyPatterns( const TOOL_EVENT& aEvent );
 
+    KIGFX::PREVIEW::CURSOR_TRAIL& StatusTrail() { return m_statusTrail; }
+
 private:
     /// Set up handlers for various events.
     void setTransitions() override;
@@ -77,6 +80,8 @@ private:
 
     /// Tuning patterns selected as of the last selection event.
     std::set<KIID> m_selectedTuningPatterns;
+
+    KIGFX::PREVIEW::CURSOR_TRAIL m_statusTrail;
 };
 
 #endif

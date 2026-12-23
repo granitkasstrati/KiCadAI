@@ -34,6 +34,8 @@
 
 #include <gal/color4d.h>
 
+#include <preview_items/preview_utils.h>
+
 #include <eda_item.h>
 
 
@@ -63,14 +65,21 @@ public:
         m_hint = aHint;
     }
 
+    void Place( KIGFX::GAL* aGal, const VECTOR2I& aCursorPos, KIGFX::PREVIEW::CURSOR_TRAIL& aTrail );
+
     const BOX2I ViewBBox() const override;
     std::vector<int> ViewGetLayers() const override;
     void ViewDraw( int aLayer, KIGFX::VIEW* aView ) const override;
 
 protected:
+    /// Size of the text area and the margin drawn around it, both in world units
+    void panelMetrics( KIGFX::GAL* aGal, VECTOR2I& aSize, VECTOR2I& aMargin ) const;
+
     VECTOR2I m_pos;
     wxString m_status;
     wxString m_hint;
+
+    KIGFX::PREVIEW::CURSOR_TRAIL m_trail;
 };
 
 

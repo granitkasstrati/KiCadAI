@@ -65,6 +65,7 @@ using namespace std::placeholders;
 #include <bitmaps.h>
 #include <string_utils.h>
 #include <gal/painter.h>
+#include <preview_items/preview_utils.h>
 #include <tool/tool_action.h>
 #include <tool/action_menu.h>
 #include <tool/tool_manager.h>
@@ -2818,6 +2819,8 @@ void ROUTER_TOOL::performDragging( int aMode )
 
     UI_UPDATE_INTERVAL_GUARD uiGuard( 200 );
 
+    KIGFX::PREVIEW::CURSOR_TRAIL statusTrail;
+
     while( TOOL_EVENT* evt = Wait() )
     {
         // Snapping uses ViewGetLOD(), which uses the layerVisibilityCache.  Catch any visibility
@@ -2830,6 +2833,10 @@ void ROUTER_TOOL::performDragging( int aMode )
         {
             updateEndItem( *evt );
             m_router->Move( m_endSnapPoint, m_endItem );
+
+            VECTOR2I cursorPos = frame()->GetToolManager()->GetMousePosition();
+
+            statusTrail.Follow( getView()->GetGAL(), cursorPos );
 
             if( PNS::DRAG_ALGO* dragger = m_router->GetDragger() )
             {
@@ -2848,7 +2855,7 @@ void ROUTER_TOOL::performDragging( int aMode )
                         ROUTER_STATUS_VIEW_ITEM* statusItem = new ROUTER_STATUS_VIEW_ITEM();
                         statusItem->SetMessage( _( "Track violates DRC." ) );
                         statusItem->SetHint( hint );
-                        statusItem->SetPosition( frame()->GetToolManager()->GetMousePosition() );
+                        statusItem->Place( getView()->GetGAL(), cursorPos, statusTrail );
                         view()->AddToPreview( statusItem );
                     }
                 }
@@ -3435,6 +3442,8 @@ int ROUTER_TOOL::InlineDrag( const TOOL_EVENT& aEvent )
     bool hasMultidragCancelled = false;
     bool committed = false;
 
+    KIGFX::PREVIEW::CURSOR_TRAIL statusTrail;
+
     while( TOOL_EVENT* evt = Wait() )
     {
         // Snapping uses ViewGetLOD(), which uses the layerVisibilityCache.  Catch any visibility
@@ -3530,6 +3539,10 @@ int ROUTER_TOOL::InlineDrag( const TOOL_EVENT& aEvent )
             for( PAD* pad : freePads )
                 view()->Hide( pad, true );
 
+            VECTOR2I cursorPos = frame()->GetToolManager()->GetMousePosition();
+
+            statusTrail.Follow( getView()->GetGAL(), cursorPos );
+
             if( PNS::DRAG_ALGO* dragger = m_router->GetDragger() )
             {
                 bool dragStatus;
@@ -3544,7 +3557,7 @@ int ROUTER_TOOL::InlineDrag( const TOOL_EVENT& aEvent )
                         ROUTER_STATUS_VIEW_ITEM* statusItem = new ROUTER_STATUS_VIEW_ITEM();
                         statusItem->SetMessage( _( "Track violates DRC." ) );
                         statusItem->SetHint( hint );
-                        statusItem->SetPosition( frame()->GetToolManager()->GetMousePosition() );
+                        statusItem->Place( getView()->GetGAL(), cursorPos, statusTrail );
                         view()->AddToPreview( statusItem );
                     }
                 }

@@ -66,6 +66,32 @@ TEXT_DIMS GetConstantGlyphHeight( KIGFX::GAL* aGal, int aRelativeSize = 0 );
 COLOR4D GetShadowColor( const COLOR4D& aColor );
 
 /**
+ * Where a status panel hangs from the cursor, dragged along as if on a leash: it keeps its
+ * place while the cursor moves out from under it, and is pulled along once the leash is taut.
+ */
+class CURSOR_TRAIL
+{
+public:
+    void Follow( KIGFX::GAL* aGal, const VECTOR2I& aCursorPos );
+
+    void SetPanelSize( KIGFX::GAL* aGal, const VECTOR2I& aPanelSize );
+
+    VECTOR2I PanelCentre( KIGFX::GAL* aGal ) const;
+
+private:
+    void tighten( bool aStretch );
+
+    /// Cursor to panel centre, in screen pixels
+    VECTOR2D m_offset{ M_SQRT1_2, -M_SQRT1_2 };
+
+    VECTOR2D m_half;
+
+    VECTOR2I m_lastPos;
+    bool     m_haveLastPos = false;
+    bool     m_havePanel = false;
+};
+
+/**
  * Draw strings next to the cursor.
  *
  * The GAL attribute context will be restored to its original state after this function is called.
