@@ -64,9 +64,13 @@ void NET_HIGHLIGHT_3D::clearMeshes()
     for( auto& [layer, ptr] : m_netLayerLists )
         ptr.reset();
 
+    for( auto& [layer, ptr] : m_netZoneLayerLists )
+        ptr.reset();
+
     m_netLayerLists.clear();
+    m_netZoneLayerLists.clear();
     m_netBarrels.reset();
-    m_netLayerSampleItems.clear();
+    m_netLayerColors.clear();
     m_connectedFootprints.clear();
 }
 
@@ -80,6 +84,18 @@ void NET_HIGHLIGHT_3D::Clear()
 }
 
 
+EDA_3D_VIEWER_FRAME* NET_HIGHLIGHT_3D::findViewerFrame() const
+{
+    for( wxWindow* win = m_renderer.m_canvas; win != nullptr; win = win->GetParent() )
+    {
+        if( EDA_3D_VIEWER_FRAME* viewer = dynamic_cast<EDA_3D_VIEWER_FRAME*>( win ) )
+            return viewer;
+    }
+
+    return nullptr;
+}
+
+
 std::set<int> NET_HIGHLIGHT_3D::queryHighlightedNets() const
 {
     std::set<int> result;
@@ -87,11 +103,7 @@ std::set<int> NET_HIGHLIGHT_3D::queryHighlightedNets() const
     if( !m_renderer.m_boardAdapter.m_IsBoardView || m_renderer.m_boardAdapter.m_IsPreviewer )
         return result;
 
-    EDA_3D_VIEWER_FRAME* viewerFrame =
-            m_renderer.m_canvas ? dynamic_cast<EDA_3D_VIEWER_FRAME*>( wxGetTopLevelParent( m_renderer.m_canvas ) )
-                                : nullptr;
-
-    if( viewerFrame )
+    if( EDA_3D_VIEWER_FRAME* viewerFrame = findViewerFrame() )
     {
         PCB_BASE_FRAME* pcbFrame = viewerFrame->Parent();
 
@@ -238,7 +250,9 @@ void NET_HIGHLIGHT_3D::rebuildMeshes()
     for( PCB_LAYER_ID layer : board->GetEnabledLayers().CuStack() )
     {
         SHAPE_POLY_SET    layerPoly;
+        SHAPE_POLY_SET    zonePoly;
         const BOARD_ITEM* sampleItem = nullptr;
+        const BOARD_ITEM* zoneSampleItem = nullptr;
 
         for( const PCB_TRACK* track : matchingTracks )
         {
@@ -277,20 +291,18 @@ void NET_HIGHLIGHT_3D::rebuildMeshes()
         {
             if( zone->IsOnLayer( layer ) )
             {
-                if( !sampleItem )
-                    sampleItem = zone;
+                if( !zoneSampleItem )
+                    zoneSampleItem = zone;
 
-                zone->TransformSolidAreasShapesToPolygon( layer, layerPoly );
+                zone->TransformSolidAreasShapesToPolygon( layer, zonePoly );
             }
         }
 
-        if( sampleItem )
-            m_netLayerSampleItems[layer] = sampleItem;
-
-        if( layerPoly.IsEmpty() )
+        if( layerPoly.IsEmpty() && zonePoly.IsEmpty() )
             continue;
 
-        layerPoly.Simplify();
+        if( const BOARD_ITEM* colorSample = sampleItem ? sampleItem : zoneSampleItem )
+            m_netLayerColors[layer] = resolveHighlightLayerColor( colorSample, layer );
 
         SHAPE_POLY_SET holePoly;
 
@@ -323,39 +335,55 @@ void NET_HIGHLIGHT_3D::rebuildMeshes()
             npth->TransformHoleToPolygon( holePoly, 0, npth->GetMaxError(), ERROR_INSIDE );
 
         if( !holePoly.IsEmpty() )
-        {
             holePoly.Simplify();
-            layerPoly.BooleanSubtract( holePoly );
-        }
-
-        if( !adapter.GetBoardPoly().IsEmpty() && !adapter.m_Cfg->m_Render.show_off_board_silk )
-            layerPoly.BooleanIntersection( adapter.GetBoardPoly() );
-
-        if( layerPoly.IsEmpty() )
-            continue;
-
-        CONTAINER_2D triContainer;
-        ConvertPolygonToTriangles( layerPoly, triContainer, unitScale, *board );
-
-        if( triContainer.GetList().empty() )
-            continue;
 
         float zTop = 0.0f;
         float zBot = 0.0f;
         m_renderer.getLayerZPos( layer, zTop, zBot );
 
-        auto displayList = std::make_shared<TRIANGLE_DISPLAY_LIST>( triContainer.GetList().size() );
+        auto buildLayerRenderList =
+                [&]( SHAPE_POLY_SET& aPoly, bool aTransparent ) -> std::shared_ptr<OPENGL_RENDER_LIST_DEFERRED>
+                {
+                    if( aPoly.IsEmpty() )
+                        return nullptr;
 
-        for( const OBJECT_2D* obj : triContainer.GetList() )
-        {
-            const TRIANGLE_2D* tri = static_cast<const TRIANGLE_2D*>( obj );
-            m_renderer.addTopAndBottomTriangles( displayList, tri->GetP1(), tri->GetP2(), tri->GetP3(), zTop, zBot );
-        }
+                    aPoly.Simplify();
 
-        if( m_cachedCopperThickness && layerPoly.OutlineCount() > 0 )
-            displayList->AddToMiddleContours( layerPoly, zBot, zTop, unitScale, false );
+                    if( !holePoly.IsEmpty() )
+                        aPoly.BooleanSubtract( holePoly );
 
-        m_netLayerLists[layer] = std::make_shared<OPENGL_RENDER_LIST_DEFERRED>( displayList, 0, zBot, zTop );
+                    if( !adapter.GetBoardPoly().IsEmpty() && !adapter.m_Cfg->m_Render.show_off_board_silk )
+                        aPoly.BooleanIntersection( adapter.GetBoardPoly() );
+
+                    if( aPoly.IsEmpty() )
+                        return nullptr;
+
+                    CONTAINER_2D triContainer;
+                    ConvertPolygonToTriangles( aPoly, triContainer, unitScale, *board );
+
+                    if( triContainer.GetList().empty() )
+                        return nullptr;
+
+                    auto displayList = std::make_shared<TRIANGLE_DISPLAY_LIST>( triContainer.GetList().size() );
+
+                    for( const OBJECT_2D* obj : triContainer.GetList() )
+                    {
+                        const TRIANGLE_2D* tri = static_cast<const TRIANGLE_2D*>( obj );
+                        m_renderer.addTopAndBottomTriangles( displayList, tri->GetP1(), tri->GetP2(), tri->GetP3(),
+                                                             zTop, zBot );
+                    }
+
+                    if( m_cachedCopperThickness && aPoly.OutlineCount() > 0 )
+                        displayList->AddToMiddleContours( aPoly, zBot, zTop, unitScale, false );
+
+                    return std::make_shared<OPENGL_RENDER_LIST_DEFERRED>( displayList, 0, zBot, zTop, aTransparent );
+                };
+
+        if( auto copperList = buildLayerRenderList( layerPoly, false ) )
+            m_netLayerLists[layer] = std::move( copperList );
+
+        if( auto zoneList = buildLayerRenderList( zonePoly, true ) )
+            m_netZoneLayerLists[layer] = std::move( zoneList );
     }
 
     // Build 3D plated barrels for vias and through-hole pads on the highlighted net(s).
@@ -569,8 +597,8 @@ void NET_HIGHLIGHT_3D::rebuildMeshes()
     m_meshDirty = false;
 
     wxLogTrace( wxT( "KI_TRACE_EDA_3D_VIEWER" ),
-                wxT( "NET_HIGHLIGHT_3D::rebuildMeshes built %zu layers, barrels=%d" ),
-                m_netLayerLists.size(), m_netBarrels ? 1 : 0 );
+                wxT( "NET_HIGHLIGHT_3D::rebuildMeshes built %zu layers, %zu zone layers, barrels=%d" ),
+                m_netLayerLists.size(), m_netZoneLayerLists.size(), m_netBarrels ? 1 : 0 );
 }
 
 
@@ -732,9 +760,7 @@ void NET_HIGHLIGHT_3D::AdjustBoardBodyMaterial()
 
 KIGFX::PCB_RENDER_SETTINGS* NET_HIGHLIGHT_3D::getPcbRenderSettings() const
 {
-    EDA_3D_VIEWER_FRAME* viewerFrame =
-            m_renderer.m_canvas ? dynamic_cast<EDA_3D_VIEWER_FRAME*>( wxGetTopLevelParent( m_renderer.m_canvas ) )
-                                : nullptr;
+    EDA_3D_VIEWER_FRAME* viewerFrame = findViewerFrame();
 
     if( !viewerFrame )
         return nullptr;
@@ -751,13 +777,11 @@ KIGFX::PCB_RENDER_SETTINGS* NET_HIGHLIGHT_3D::getPcbRenderSettings() const
 }
 
 
-SFVEC3F NET_HIGHLIGHT_3D::getHighlightLayerColor( PCB_LAYER_ID aLayer ) const
+SFVEC3F NET_HIGHLIGHT_3D::resolveHighlightLayerColor( const BOARD_ITEM* aSampleItem, PCB_LAYER_ID aLayer ) const
 {
     if( KIGFX::PCB_RENDER_SETTINGS* pcbSettings = getPcbRenderSettings() )
     {
-        auto              it = m_netLayerSampleItems.find( aLayer );
-        const BOARD_ITEM* sampleItem = ( it != m_netLayerSampleItems.end() ) ? it->second : nullptr;
-        COLOR4D           bright = pcbSettings->GetColor( sampleItem, aLayer ).Brightened( 0.20 );
+        COLOR4D bright = pcbSettings->GetColor( aSampleItem, aLayer ).Brightened( 0.20 );
         return SFVEC3F( bright.r, bright.g, bright.b );
     }
 
@@ -774,6 +798,17 @@ SFVEC3F NET_HIGHLIGHT_3D::getHighlightLayerColor( PCB_LAYER_ID aLayer ) const
 }
 
 
+SFVEC3F NET_HIGHLIGHT_3D::getHighlightLayerColor( PCB_LAYER_ID aLayer ) const
+{
+    auto it = m_netLayerColors.find( aLayer );
+
+    if( it != m_netLayerColors.end() )
+        return it->second;
+
+    return resolveHighlightLayerColor( nullptr, aLayer );
+}
+
+
 void NET_HIGHLIGHT_3D::Render()
 {
     if( !IsActive() )
@@ -781,7 +816,7 @@ void NET_HIGHLIGHT_3D::Render()
 
     EnsureMeshesBuilt();
 
-    if( m_netLayerLists.empty() && !m_netBarrels )
+    if( m_netLayerLists.empty() && m_netZoneLayerLists.empty() && !m_netBarrels )
         return;
 
     OglResetTextureState();
@@ -812,6 +847,22 @@ void NET_HIGHLIGHT_3D::Render()
         }
     }
 
+    auto buildLayerMaterial =
+            [this]( PCB_LAYER_ID aLayer ) -> SMATERIAL
+            {
+                const SFVEC3F layerColor = getHighlightLayerColor( aLayer );
+                SMATERIAL     mat;
+                mat.m_Diffuse = layerColor;
+                mat.m_Ambient = layerColor * 0.35f;
+                mat.m_Specular = SFVEC3F( std::min( 1.0f, layerColor.r * 0.6f + 0.4f ),
+                                          std::min( 1.0f, layerColor.g * 0.6f + 0.4f ),
+                                          std::min( 1.0f, layerColor.b * 0.6f + 0.4f ) );
+                mat.m_Emissive = layerColor * 0.20f;
+                mat.m_Shininess = 0.35f;
+                mat.m_Transparency = 0.0f;
+                return mat;
+            };
+
     for( const auto& [layer, listDef] : m_netLayerLists )
     {
         if( !listDef )
@@ -822,19 +873,29 @@ void NET_HIGHLIGHT_3D::Render()
         if( !layerList )
             continue;
 
-        const SFVEC3F layerColor = getHighlightLayerColor( layer );
-        SMATERIAL     mat;
-        mat.m_Diffuse = layerColor;
-        mat.m_Ambient = layerColor * 0.35f;
-        mat.m_Specular = SFVEC3F( std::min( 1.0f, layerColor.r * 0.6f + 0.4f ),
-                                  std::min( 1.0f, layerColor.g * 0.6f + 0.4f ),
-                                  std::min( 1.0f, layerColor.b * 0.6f + 0.4f ) );
-        mat.m_Emissive = layerColor * 0.20f;
-        mat.m_Shininess = 0.35f;
-        mat.m_Transparency = 0.0f;
-
-        OglSetMaterial( mat, 1.0f );
+        OglSetMaterial( buildLayerMaterial( layer ), 1.0f );
         layerList->DrawAll( m_cachedCopperThickness );
+    }
+
+    if( !m_netZoneLayerLists.empty() )
+    {
+        glDepthMask( GL_FALSE );
+
+        for( const auto& [layer, zoneListDef] : m_netZoneLayerLists )
+        {
+            if( !zoneListDef )
+                continue;
+
+            std::shared_ptr<OPENGL_RENDER_LIST> zoneList = zoneListDef->MakeOrGet();
+
+            if( !zoneList )
+                continue;
+
+            OglSetMaterial( buildLayerMaterial( layer ), ZONE_HIGHLIGHT_OPACITY );
+            zoneList->DrawAll( m_cachedCopperThickness );
+        }
+
+        glDepthMask( GL_TRUE );
     }
 
     glDisable( GL_POLYGON_OFFSET_FILL );

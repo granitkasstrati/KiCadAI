@@ -30,6 +30,7 @@
 
 class BOARD;
 class BOARD_ITEM;
+class EDA_3D_VIEWER_FRAME;
 class FOOTPRINT;
 class OPENGL_RENDER_LIST_DEFERRED;
 class RENDER_3D_OPENGL;
@@ -51,6 +52,7 @@ public:
     static constexpr float SOLDER_MASK_ALPHA_SCALE    = 0.18f;
     static constexpr float CONNECTED_FP_OPACITY_SCALE = 0.28f;
     static constexpr float OTHER_FP_OPACITY_SCALE     = 0.12f;
+    static constexpr float ZONE_HIGHLIGHT_OPACITY     = 0.36f;
 
     explicit NET_HIGHLIGHT_3D( RENDER_3D_OPENGL& aRenderer );
     ~NET_HIGHLIGHT_3D();
@@ -87,8 +89,11 @@ public:
     void  Render();
 
 private:
+    EDA_3D_VIEWER_FRAME*          findViewerFrame() const;
     std::set<int>                 queryHighlightedNets() const;
     KIGFX::PCB_RENDER_SETTINGS*   getPcbRenderSettings() const;
+    SFVEC3F                       resolveHighlightLayerColor( const BOARD_ITEM* aSampleItem,
+                                                              PCB_LAYER_ID      aLayer ) const;
     SFVEC3F                       getHighlightLayerColor( PCB_LAYER_ID aLayer ) const;
     void                          clearMeshes();
     void                          rebuildMeshes();
@@ -101,8 +106,9 @@ private:
     bool              m_cachedCopperThickness = true;
 
     std::map<PCB_LAYER_ID, std::shared_ptr<OPENGL_RENDER_LIST_DEFERRED>> m_netLayerLists;
+    std::map<PCB_LAYER_ID, std::shared_ptr<OPENGL_RENDER_LIST_DEFERRED>> m_netZoneLayerLists;
     std::shared_ptr<OPENGL_RENDER_LIST_DEFERRED>                         m_netBarrels;
-    std::map<PCB_LAYER_ID, const BOARD_ITEM*>                            m_netLayerSampleItems;
+    std::map<PCB_LAYER_ID, SFVEC3F>                                      m_netLayerColors;
     std::unordered_set<const FOOTPRINT*>                                 m_connectedFootprints;
 };
 
