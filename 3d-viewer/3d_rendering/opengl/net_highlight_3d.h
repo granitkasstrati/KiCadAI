@@ -20,9 +20,14 @@
 #ifndef NET_HIGHLIGHT_3D_H
 #define NET_HIGHLIGHT_3D_H
 
+#include <layer_ids.h>
+
+#include <map>
+#include <memory>
 #include <set>
 
 class BOARD;
+class OPENGL_RENDER_LIST_DEFERRED;
 class RENDER_3D_OPENGL;
 
 /**
@@ -44,17 +49,36 @@ public:
      */
     bool SyncState();
 
+    void EnsureMeshesBuilt();
+
     bool IsActive() const noexcept { return !m_activeNetCodes.empty(); }
     const std::set<int>& GetActiveNetCodes() const noexcept { return m_activeNetCodes; }
     bool IsMeshDirty() const noexcept { return m_meshDirty; }
 
+    const std::map<PCB_LAYER_ID, std::shared_ptr<OPENGL_RENDER_LIST_DEFERRED>>& GetLayerLists() const noexcept
+    {
+        return m_netLayerLists;
+    }
+
+    const std::shared_ptr<OPENGL_RENDER_LIST_DEFERRED>& GetBarrelList() const noexcept
+    {
+        return m_netBarrels;
+    }
+
 private:
     std::set<int> queryHighlightedNets() const;
+    void          clearMeshes();
+    void          rebuildMeshes();
 
     RENDER_3D_OPENGL& m_renderer;
     const BOARD*      m_cachedBoard = nullptr;
     std::set<int>     m_activeNetCodes;
     bool              m_meshDirty = false;
+    bool              m_cachedShowZones = true;
+    bool              m_cachedCopperThickness = true;
+
+    std::map<PCB_LAYER_ID, std::shared_ptr<OPENGL_RENDER_LIST_DEFERRED>> m_netLayerLists;
+    std::shared_ptr<OPENGL_RENDER_LIST_DEFERRED>                         m_netBarrels;
 };
 
 #endif // NET_HIGHLIGHT_3D_H
