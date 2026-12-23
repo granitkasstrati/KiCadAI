@@ -292,11 +292,20 @@ void RENDER_3D_OPENGL::setupMaterials()
 
     m_materials.m_EpoxyBoard.m_Shininess = 0.1f * 128.0f;
     m_materials.m_EpoxyBoard.m_Emissive = SFVEC3F( 0.0f, 0.0f, 0.0f );
+
+    if( m_netHighlight && m_netHighlight->IsActive() )
+        m_netHighlight->ApplySetupMaterialsDimming();
 }
 
 
 void RENDER_3D_OPENGL::setLayerMaterial( PCB_LAYER_ID aLayerID )
 {
+    if( m_netHighlight && m_netHighlight->IsActive() )
+    {
+        m_netHighlight->SetDimmedLayerMaterial( aLayerID );
+        return;
+    }
+
     if( m_boardAdapter.GetUseBoardEditorCopperLayerColors() && IsCopperLayer( aLayerID ) )
     {
         COLOR4D copper_color = m_boardAdapter.m_BoardEditorColors[aLayerID];
@@ -499,6 +508,9 @@ void RENDER_3D_OPENGL::renderBoardBody( bool aSkipRenderHoles )
     // opacity to transparency
     m_materials.m_EpoxyBoard.m_Transparency = 1.0f - m_boardAdapter.m_BoardBodyColor.a;
 
+    if( m_netHighlight && m_netHighlight->IsActive() )
+        m_netHighlight->AdjustBoardBodyMaterial();
+
     OglSetMaterial( m_materials.m_EpoxyBoard, 1.0f );
 
     std::shared_ptr<OPENGL_RENDER_LIST_DEFERRED> board_disp_list_def = nullptr;
@@ -588,8 +600,7 @@ bool RENDER_3D_OPENGL::Redraw( bool aIsMoving )
 
     std::lock_guard<std::recursive_mutex> lock( m_renderMutex );
 
-    if( m_netHighlight )
-        m_netHighlight->SyncState();
+    const bool netHighlightActive = m_netHighlight && m_netHighlight->SyncState();
 
     setupMaterials();
 
@@ -820,6 +831,9 @@ bool RENDER_3D_OPENGL::Redraw( bool aIsMoving )
         glPopMatrix();
     }
 
+    if( netHighlightActive )
+        m_netHighlight->Render();
+
     glm::mat4 cameraViewMatrix;
 
     glGetFloatv( GL_MODELVIEW_MATRIX, glm::value_ptr( cameraViewMatrix ) );
@@ -860,8 +874,16 @@ bool RENDER_3D_OPENGL::Redraw( bool aIsMoving )
             mat.m_Shininess = 0.6f * 128.0f;
             mat.m_Transparency = 0.0f;
 
-            OglSetMaterial( mat, 1.0f, highlight, extSelColor );
+            const float padOpacity = netHighlightActive ? m_netHighlight->GetFootprintOpacityScale( fp ) : 1.0f;
+
+            if( netHighlightActive )
+                glDepthMask( GL_FALSE );
+
+            OglSetMaterial( mat, padOpacity, highlight, extSelColor );
             renderList->DrawAll();
+
+            if( netHighlightActive )
+                glDepthMask( GL_TRUE );
         }
 
         renderExtrudedBodies( false );
@@ -875,7 +897,13 @@ bool RENDER_3D_OPENGL::Redraw( bool aIsMoving )
         glEnable( GL_POLYGON_OFFSET_FILL );
         glPolygonOffset( 0.0f, 2.0f );
 
+        if( netHighlightActive )
+            glDepthMask( GL_FALSE );
+
         renderBoardBody( skipRenderHoles );
+
+        if( netHighlightActive )
+            glDepthMask( GL_TRUE );
 
         glDisable( GL_POLYGON_OFFSET_FILL );
         glPolygonOffset( 0.0f, 0.0f );
@@ -1220,6 +1248,10 @@ void RENDER_3D_OPENGL::get3dModelsFromFootprint( std::list<MODELTORENDER> &aDstR
                                                  const FOOTPRINT* aFootprint,
                                                  bool aRenderTransparentOnly, bool aIsSelected )
 {
+    const float opacityScale = ( m_netHighlight && m_netHighlight->IsActive() )
+                                     ? m_netHighlight->GetFootprintOpacityScale( aFootprint )
+                                     : 1.0f;
+
     if( !aFootprint->Models().empty() )
     {
         const glm::mat4 fpMatrix = m_boardAdapter.GetFootprintMatrix( *aFootprint );
@@ -1255,7 +1287,8 @@ void RENDER_3D_OPENGL::get3dModelsFromFootprint( std::list<MODELTORENDER> &aDstR
                 if( !modelPtr )
                     continue;
 
-                bool opaque = sM.m_Opacity >= 1.0;
+                const float effectiveOpacity = sM.m_Opacity * opacityScale;
+                bool        opaque = effectiveOpacity >= 1.0f;
 
                 if( ( !aRenderTransparentOnly && modelPtr->HasOpaqueMeshes() && opaque ) ||
                     ( aRenderTransparentOnly && ( modelPtr->HasTransparentMeshes() || !opaque ) ) )
@@ -1286,7 +1319,7 @@ void RENDER_3D_OPENGL::get3dModelsFromFootprint( std::list<MODELTORENDER> &aDstR
                     }
 
                     aDstRenderList.emplace_back( modelworldMatrix, modelPtr,
-                                                 aRenderTransparentOnly ? sM.m_Opacity : 1.0f,
+                                                 aRenderTransparentOnly ? effectiveOpacity : 1.0f,
                                                  aRenderTransparentOnly,
                                                  aFootprint->IsSelected() || aIsSelected );
                 }
@@ -1335,12 +1368,15 @@ void RENDER_3D_OPENGL::renderPlaceholderForFootprint( std::list<MODELTORENDER>& 
     mtx = glm::translate( mtx, SFVEC3F( offsetX, offsetY, offsetZ ) );
     mtx = glm::scale( mtx, SFVEC3F( scaleX, scaleY, scaleZ ) );
 
-    bool placeholderOpaque = aOpacity >= 1.0;
+    const float effectiveOpacity = aOpacity * ( ( m_netHighlight && m_netHighlight->IsActive() )
+                                                          ? m_netHighlight->GetFootprintOpacityScale( aFootprint )
+                                                          : 1.0f );
+    bool        placeholderOpaque = effectiveOpacity >= 1.0f;
 
     if( ( !aRenderTransparentOnly && m_placeholderModel->HasOpaqueMeshes() && placeholderOpaque )
         || ( aRenderTransparentOnly && ( m_placeholderModel->HasTransparentMeshes() || !placeholderOpaque ) ) )
     {
-        aDstRenderList.emplace_back( mtx, m_placeholderModel, aOpacity, aRenderTransparentOnly,
+        aDstRenderList.emplace_back( mtx, m_placeholderModel, effectiveOpacity, aRenderTransparentOnly,
                                      aFootprint->IsSelected() || aIsSelected );
     }
 }
@@ -1425,6 +1461,9 @@ void RENDER_3D_OPENGL::renderExtrudedBodies( bool aTransparentPass )
 
         if( c == KIGFX::COLOR4D::UNSPECIFIED )
             c = EXTRUDED_3D_BODY::GetDefaultColor( body->m_material );
+
+        if( m_netHighlight && m_netHighlight->IsActive() )
+            c.a *= m_netHighlight->GetFootprintOpacityScale( fp );
 
         if( ( c.a < 1.0 ) != aTransparentPass )
             continue;

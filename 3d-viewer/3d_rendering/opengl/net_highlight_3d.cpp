@@ -21,11 +21,13 @@
 
 #include "net_highlight_3d.h"
 #include "render_3d_opengl.h"
+#include "common_ogl/ogl_utils.h"
 #include "../raytracing/accelerators/container_2d.h"
 #include "../raytracing/shapes2D/triangle_2d.h"
 #include "../../3d_canvas/eda_3d_canvas.h"
 #include "../../3d_viewer/eda_3d_viewer_frame.h"
 
+#include <3d_enums.h>
 #include <board.h>
 #include <convert_basic_shapes_to_polygon.h>
 #include <exporters/fab_model/fab_drill.h>
@@ -64,6 +66,8 @@ void NET_HIGHLIGHT_3D::clearMeshes()
 
     m_netLayerLists.clear();
     m_netBarrels.reset();
+    m_netLayerSampleItems.clear();
+    m_connectedFootprints.clear();
 }
 
 
@@ -214,7 +218,10 @@ void NET_HIGHLIGHT_3D::rebuildMeshes()
                 npthPads.push_back( pad );
 
             if( m_activeNetCodes.contains( pad->GetNetCode() ) )
+            {
                 matchingPads.push_back( pad );
+                m_connectedFootprints.insert( fp );
+            }
         }
     }
 
@@ -230,31 +237,55 @@ void NET_HIGHLIGHT_3D::rebuildMeshes()
     // Build per-copper-layer geometry across all enabled layers, including inner layers.
     for( PCB_LAYER_ID layer : board->GetEnabledLayers().CuStack() )
     {
-        SHAPE_POLY_SET layerPoly;
+        SHAPE_POLY_SET    layerPoly;
+        const BOARD_ITEM* sampleItem = nullptr;
 
         for( const PCB_TRACK* track : matchingTracks )
         {
             if( track->IsOnLayer( layer ) )
+            {
+                if( !sampleItem )
+                    sampleItem = track;
+
                 track->TransformShapeToPolygon( layerPoly, layer, 0, track->GetMaxError(), ERROR_INSIDE );
+            }
         }
 
         for( const PCB_VIA* via : matchingVias )
         {
             if( via->IsOnLayer( layer ) && via->FlashLayer( layer ) )
+            {
+                if( !sampleItem )
+                    sampleItem = via;
+
                 via->TransformShapeToPolygon( layerPoly, layer, 0, via->GetMaxError(), ERROR_INSIDE );
+            }
         }
 
         for( const PAD* pad : matchingPads )
         {
             if( pad->IsOnLayer( layer ) && pad->IsOnCopperLayer() && pad->FlashLayer( layer ) )
+            {
+                if( !sampleItem )
+                    sampleItem = pad;
+
                 pad->TransformShapeToPolygon( layerPoly, layer, 0, pad->GetMaxError(), ERROR_INSIDE );
+            }
         }
 
         for( const ZONE* zone : matchingZones )
         {
             if( zone->IsOnLayer( layer ) )
+            {
+                if( !sampleItem )
+                    sampleItem = zone;
+
                 zone->TransformSolidAreasShapesToPolygon( layer, layerPoly );
+            }
         }
+
+        if( sampleItem )
+            m_netLayerSampleItems[layer] = sampleItem;
 
         if( layerPoly.IsEmpty() )
             continue;
@@ -540,4 +571,272 @@ void NET_HIGHLIGHT_3D::rebuildMeshes()
     wxLogTrace( wxT( "KI_TRACE_EDA_3D_VIEWER" ),
                 wxT( "NET_HIGHLIGHT_3D::rebuildMeshes built %zu layers, barrels=%d" ),
                 m_netLayerLists.size(), m_netBarrels ? 1 : 0 );
+}
+
+
+float NET_HIGHLIGHT_3D::GetFootprintOpacityScale( const FOOTPRINT* aFootprint ) const noexcept
+{
+    if( !IsActive() )
+        return 1.0f;
+
+    if( aFootprint && m_connectedFootprints.contains( aFootprint ) )
+        return CONNECTED_FP_OPACITY_SCALE;
+
+    return OTHER_FP_OPACITY_SCALE;
+}
+
+
+void NET_HIGHLIGHT_3D::ApplySetupMaterialsDimming()
+{
+    auto dimMat = []( SMATERIAL& aMat )
+    {
+        aMat.m_Ambient *= DIM_FACTOR;
+        aMat.m_Diffuse *= DIM_FACTOR;
+        aMat.m_Specular *= DIM_FACTOR;
+    };
+
+    dimMat( m_renderer.m_materials.m_Copper );
+    dimMat( m_renderer.m_materials.m_NonPlatedCopper );
+    dimMat( m_renderer.m_materials.m_Paste );
+    dimMat( m_renderer.m_materials.m_Adhesive );
+    dimMat( m_renderer.m_materials.m_SilkSTop );
+    dimMat( m_renderer.m_materials.m_SilkSBot );
+    dimMat( m_renderer.m_materials.m_EpoxyBoard );
+}
+
+
+void NET_HIGHLIGHT_3D::SetDimmedLayerMaterial( PCB_LAYER_ID aLayerID )
+{
+    BOARD_ADAPTER& adapter = m_renderer.m_boardAdapter;
+    auto&          mats = m_renderer.m_materials;
+
+    if( adapter.GetUseBoardEditorCopperLayerColors() && IsCopperLayer( aLayerID ) )
+    {
+        COLOR4D copperColor = adapter.m_BoardEditorColors[aLayerID];
+        mats.m_Copper.m_Diffuse = SFVEC3F( copperColor.r, copperColor.g, copperColor.b ) * DIM_FACTOR;
+        OglSetMaterial( mats.m_Copper, 1.0f );
+        mats.m_NonPlatedCopper.m_Diffuse = mats.m_Copper.m_Diffuse;
+        OglSetMaterial( mats.m_NonPlatedCopper, 1.0f );
+        return;
+    }
+
+    switch( aLayerID )
+    {
+    case F_Mask:
+    case B_Mask:
+    {
+        const SFVEC4F layerColor = ( aLayerID == F_Mask ) ? adapter.m_SolderMaskColorTop
+                                                          : adapter.m_SolderMaskColorBot;
+
+        mats.m_SolderMask.m_Diffuse = SFVEC3F( layerColor.r, layerColor.g, layerColor.b ) * DIM_FACTOR;
+        mats.m_SolderMask.m_Transparency = 1.0f - ( layerColor.a * SOLDER_MASK_ALPHA_SCALE );
+        mats.m_SolderMask.m_Ambient = mats.m_SolderMask.m_Diffuse * 0.3f;
+        mats.m_SolderMask.m_Specular = mats.m_SolderMask.m_Diffuse * mats.m_SolderMask.m_Diffuse;
+
+        OglSetMaterial( mats.m_SolderMask, 1.0f );
+        break;
+    }
+
+    case B_Paste:
+    case F_Paste:
+        mats.m_Paste.m_Diffuse = SFVEC3F( adapter.m_SolderPasteColor.r, adapter.m_SolderPasteColor.g,
+                                          adapter.m_SolderPasteColor.b ) * DIM_FACTOR;
+        OglSetMaterial( mats.m_Paste, 1.0f );
+        break;
+
+    case B_SilkS:
+        mats.m_SilkSBot.m_Diffuse = SFVEC3F( adapter.m_SilkScreenColorBot.r, adapter.m_SilkScreenColorBot.g,
+                                             adapter.m_SilkScreenColorBot.b ) * DIM_FACTOR;
+        OglSetMaterial( mats.m_SilkSBot, 1.0f );
+        break;
+
+    case F_SilkS:
+        mats.m_SilkSTop.m_Diffuse = SFVEC3F( adapter.m_SilkScreenColorTop.r, adapter.m_SilkScreenColorTop.g,
+                                             adapter.m_SilkScreenColorTop.b ) * DIM_FACTOR;
+        OglSetMaterial( mats.m_SilkSTop, 1.0f );
+        break;
+
+    case B_Adhes:
+    case F_Adhes:
+        mats.m_Adhesive.m_Diffuse = SFVEC3F( adapter.m_AdhesiveColor.r, adapter.m_AdhesiveColor.g,
+                                             adapter.m_AdhesiveColor.b ) * DIM_FACTOR;
+        OglSetMaterial( mats.m_Adhesive, 1.0f );
+        break;
+
+    case Dwgs_User:
+    case Cmts_User:
+    case Eco1_User:
+    case Eco2_User:
+    case Edge_Cuts:
+    case Margin:
+    case B_CrtYd:
+    case F_CrtYd:
+    case B_Fab:
+    case F_Fab:
+    {
+        switch( aLayerID )
+        {
+        case Dwgs_User: mats.m_Plastic.m_Diffuse = adapter.m_UserDrawingsColor; break;
+        case Cmts_User: mats.m_Plastic.m_Diffuse = adapter.m_UserCommentsColor; break;
+        case Eco1_User: mats.m_Plastic.m_Diffuse = adapter.m_ECO1Color;         break;
+        case Eco2_User: mats.m_Plastic.m_Diffuse = adapter.m_ECO2Color;         break;
+        case Edge_Cuts: mats.m_Plastic.m_Diffuse = adapter.m_UserDrawingsColor; break;
+        case Margin:    mats.m_Plastic.m_Diffuse = adapter.m_UserDrawingsColor; break;
+        case F_Fab:     mats.m_Plastic.m_Diffuse = adapter.m_FFabColor;         break;
+        case B_Fab:     mats.m_Plastic.m_Diffuse = adapter.m_BFabColor;         break;
+        case F_CrtYd:   mats.m_Plastic.m_Diffuse = adapter.m_FCourtyardColor;   break;
+        case B_CrtYd:   mats.m_Plastic.m_Diffuse = adapter.m_BCourtyardColor;   break;
+        default:        mats.m_Plastic.m_Diffuse = adapter.GetLayerColor( aLayerID ); break;
+        }
+
+        mats.m_Plastic.m_Diffuse *= DIM_FACTOR;
+        mats.m_Plastic.m_Ambient = mats.m_Plastic.m_Diffuse * 0.05f;
+        mats.m_Plastic.m_Specular = mats.m_Plastic.m_Diffuse * 0.7f;
+        mats.m_Plastic.m_Shininess = 0.078125f * 128.0f;
+        mats.m_Plastic.m_Emissive = SFVEC3F( 0.0f, 0.0f, 0.0f );
+        OglSetMaterial( mats.m_Plastic, 1.0f );
+        break;
+    }
+
+    default:
+    {
+        int layer3D = MapPCBLayerTo3DLayer( aLayerID );
+
+        if( layer3D >= LAYER_3D_USER_1 && layer3D <= LAYER_3D_USER_45 )
+        {
+            int userIdx = layer3D - LAYER_3D_USER_1;
+            mats.m_Plastic.m_Diffuse = SFVEC3F( adapter.m_UserDefinedLayerColor[userIdx] ) * DIM_FACTOR;
+            mats.m_Plastic.m_Ambient = mats.m_Plastic.m_Diffuse * 0.05f;
+            mats.m_Plastic.m_Specular = mats.m_Plastic.m_Diffuse * 0.7f;
+            mats.m_Plastic.m_Shininess = 0.078125f * 128.0f;
+            mats.m_Plastic.m_Emissive = SFVEC3F( 0.0f, 0.0f, 0.0f );
+            OglSetMaterial( mats.m_Plastic, 1.0f );
+            break;
+        }
+
+        mats.m_Copper.m_Diffuse = SFVEC3F( adapter.m_CopperColor ) * DIM_FACTOR;
+        OglSetMaterial( mats.m_Copper, 1.0f );
+        break;
+    }
+    }
+}
+
+
+void NET_HIGHLIGHT_3D::AdjustBoardBodyMaterial()
+{
+    m_renderer.m_materials.m_EpoxyBoard.m_Diffuse *= DIM_FACTOR;
+    m_renderer.m_materials.m_EpoxyBoard.m_Transparency =
+            1.0f - ( m_renderer.m_boardAdapter.m_BoardBodyColor.a * BOARD_BODY_ALPHA_SCALE );
+}
+
+
+KIGFX::PCB_RENDER_SETTINGS* NET_HIGHLIGHT_3D::getPcbRenderSettings() const
+{
+    EDA_3D_VIEWER_FRAME* viewerFrame =
+            m_renderer.m_canvas ? dynamic_cast<EDA_3D_VIEWER_FRAME*>( wxGetTopLevelParent( m_renderer.m_canvas ) )
+                                : nullptr;
+
+    if( !viewerFrame )
+        return nullptr;
+
+    PCB_BASE_FRAME* pcbFrame = viewerFrame->Parent();
+
+    if( !pcbFrame || !pcbFrame->GetCanvas() || !pcbFrame->GetCanvas()->GetView()
+            || !pcbFrame->GetCanvas()->GetView()->GetPainter() )
+    {
+        return nullptr;
+    }
+
+    return dynamic_cast<KIGFX::PCB_RENDER_SETTINGS*>( pcbFrame->GetCanvas()->GetView()->GetPainter()->GetSettings() );
+}
+
+
+SFVEC3F NET_HIGHLIGHT_3D::getHighlightLayerColor( PCB_LAYER_ID aLayer ) const
+{
+    if( KIGFX::PCB_RENDER_SETTINGS* pcbSettings = getPcbRenderSettings() )
+    {
+        auto              it = m_netLayerSampleItems.find( aLayer );
+        const BOARD_ITEM* sampleItem = ( it != m_netLayerSampleItems.end() ) ? it->second : nullptr;
+        COLOR4D           bright = pcbSettings->GetColor( sampleItem, aLayer ).Brightened( 0.20 );
+        return SFVEC3F( bright.r, bright.g, bright.b );
+    }
+
+    const auto& editorColors = m_renderer.m_boardAdapter.m_BoardEditorColors;
+    auto        colorIt = editorColors.find( aLayer );
+
+    if( colorIt != editorColors.end() )
+    {
+        COLOR4D bright = colorIt->second.Brightened( 0.35 );
+        return SFVEC3F( bright.r, bright.g, bright.b );
+    }
+
+    return SFVEC3F( 1.0f, 0.85f, 0.20f );
+}
+
+
+void NET_HIGHLIGHT_3D::Render()
+{
+    if( !IsActive() )
+        return;
+
+    EnsureMeshesBuilt();
+
+    if( m_netLayerLists.empty() && !m_netBarrels )
+        return;
+
+    OglResetTextureState();
+    glDisable( GL_COLOR_MATERIAL );
+    glEnable( GL_LIGHTING );
+    glEnable( GL_DEPTH_TEST );
+    glDepthMask( GL_TRUE );
+    glEnable( GL_CULL_FACE );
+    glCullFace( GL_BACK );
+    glEnable( GL_POLYGON_OFFSET_FILL );
+    glPolygonOffset( -1.0f, -5.0f );
+
+    if( m_netBarrels )
+    {
+        if( std::shared_ptr<OPENGL_RENDER_LIST> barrelList = m_netBarrels->MakeOrGet() )
+        {
+            const SFVEC3F barrelColor( 1.0f, 0.82f, 0.24f );
+            SMATERIAL     mat;
+            mat.m_Diffuse = barrelColor;
+            mat.m_Ambient = barrelColor * 0.35f;
+            mat.m_Specular = SFVEC3F( 0.95f, 0.92f, 0.80f );
+            mat.m_Emissive = barrelColor * 0.22f;
+            mat.m_Shininess = 0.45f;
+            mat.m_Transparency = 0.0f;
+
+            OglSetMaterial( mat, 1.0f );
+            barrelList->DrawAll( true );
+        }
+    }
+
+    for( const auto& [layer, listDef] : m_netLayerLists )
+    {
+        if( !listDef )
+            continue;
+
+        std::shared_ptr<OPENGL_RENDER_LIST> layerList = listDef->MakeOrGet();
+
+        if( !layerList )
+            continue;
+
+        const SFVEC3F layerColor = getHighlightLayerColor( layer );
+        SMATERIAL     mat;
+        mat.m_Diffuse = layerColor;
+        mat.m_Ambient = layerColor * 0.35f;
+        mat.m_Specular = SFVEC3F( std::min( 1.0f, layerColor.r * 0.6f + 0.4f ),
+                                  std::min( 1.0f, layerColor.g * 0.6f + 0.4f ),
+                                  std::min( 1.0f, layerColor.b * 0.6f + 0.4f ) );
+        mat.m_Emissive = layerColor * 0.20f;
+        mat.m_Shininess = 0.35f;
+        mat.m_Transparency = 0.0f;
+
+        OglSetMaterial( mat, 1.0f );
+        layerList->DrawAll( m_cachedCopperThickness );
+    }
+
+    glDisable( GL_POLYGON_OFFSET_FILL );
+    glPolygonOffset( 0.0f, 0.0f );
 }

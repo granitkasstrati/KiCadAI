@@ -21,14 +21,23 @@
 #define NET_HIGHLIGHT_3D_H
 
 #include <layer_ids.h>
+#include <plugins/3dapi/xv3d_types.h>
 
 #include <map>
 #include <memory>
 #include <set>
+#include <unordered_set>
 
 class BOARD;
+class BOARD_ITEM;
+class FOOTPRINT;
 class OPENGL_RENDER_LIST_DEFERRED;
 class RENDER_3D_OPENGL;
+
+namespace KIGFX
+{
+class PCB_RENDER_SETTINGS;
+}
 
 /**
  * Synchronizes active 2D net-highlight state from the parent PCB editor and
@@ -37,6 +46,12 @@ class RENDER_3D_OPENGL;
 class NET_HIGHLIGHT_3D
 {
 public:
+    static constexpr float DIM_FACTOR                 = 0.28f;
+    static constexpr float BOARD_BODY_ALPHA_SCALE     = 0.18f;
+    static constexpr float SOLDER_MASK_ALPHA_SCALE    = 0.18f;
+    static constexpr float CONNECTED_FP_OPACITY_SCALE = 0.28f;
+    static constexpr float OTHER_FP_OPACITY_SCALE     = 0.12f;
+
     explicit NET_HIGHLIGHT_3D( RENDER_3D_OPENGL& aRenderer );
     ~NET_HIGHLIGHT_3D();
 
@@ -65,10 +80,18 @@ public:
         return m_netBarrels;
     }
 
+    void  ApplySetupMaterialsDimming();
+    void  SetDimmedLayerMaterial( PCB_LAYER_ID aLayerID );
+    void  AdjustBoardBodyMaterial();
+    float GetFootprintOpacityScale( const FOOTPRINT* aFootprint ) const noexcept;
+    void  Render();
+
 private:
-    std::set<int> queryHighlightedNets() const;
-    void          clearMeshes();
-    void          rebuildMeshes();
+    std::set<int>                 queryHighlightedNets() const;
+    KIGFX::PCB_RENDER_SETTINGS*   getPcbRenderSettings() const;
+    SFVEC3F                       getHighlightLayerColor( PCB_LAYER_ID aLayer ) const;
+    void                          clearMeshes();
+    void                          rebuildMeshes();
 
     RENDER_3D_OPENGL& m_renderer;
     const BOARD*      m_cachedBoard = nullptr;
@@ -79,6 +102,8 @@ private:
 
     std::map<PCB_LAYER_ID, std::shared_ptr<OPENGL_RENDER_LIST_DEFERRED>> m_netLayerLists;
     std::shared_ptr<OPENGL_RENDER_LIST_DEFERRED>                         m_netBarrels;
+    std::map<PCB_LAYER_ID, const BOARD_ITEM*>                            m_netLayerSampleItems;
+    std::unordered_set<const FOOTPRINT*>                                 m_connectedFootprints;
 };
 
 #endif // NET_HIGHLIGHT_3D_H
