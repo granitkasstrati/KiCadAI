@@ -47,12 +47,12 @@ class PCB_RENDER_SETTINGS;
 class NET_HIGHLIGHT_3D
 {
 public:
-    static constexpr float DIM_FACTOR                 = 0.28f;
-    static constexpr float BOARD_BODY_ALPHA_SCALE     = 0.18f;
-    static constexpr float SOLDER_MASK_ALPHA_SCALE    = 0.18f;
+    static constexpr float DIM_FACTOR = 0.28f;
+    static constexpr float BOARD_BODY_ALPHA_SCALE = 0.18f;
+    static constexpr float SOLDER_MASK_ALPHA_SCALE = 0.18f;
     static constexpr float CONNECTED_FP_OPACITY_SCALE = 0.28f;
-    static constexpr float OTHER_FP_OPACITY_SCALE     = 0.12f;
-    static constexpr float ZONE_HIGHLIGHT_OPACITY     = 0.36f;
+    static constexpr float OTHER_FP_OPACITY_SCALE = 0.12f;
+    static constexpr float ZONE_HIGHLIGHT_OPACITY = 0.36f;
 
     explicit NET_HIGHLIGHT_3D( RENDER_3D_OPENGL& aRenderer );
     ~NET_HIGHLIGHT_3D();
@@ -68,19 +68,21 @@ public:
 
     void EnsureMeshesBuilt();
 
-    bool IsActive() const noexcept { return !m_activeNetCodes.empty(); }
+    bool                 IsActive() const noexcept { return !m_activeNetCodes.empty(); }
     const std::set<int>& GetActiveNetCodes() const noexcept { return m_activeNetCodes; }
-    bool IsMeshDirty() const noexcept { return m_meshDirty; }
+    bool                 IsMeshDirty() const noexcept { return m_meshDirty; }
 
     const std::map<PCB_LAYER_ID, std::shared_ptr<OPENGL_RENDER_LIST_DEFERRED>>& GetLayerLists() const noexcept
     {
         return m_netLayerLists;
     }
 
-    const std::shared_ptr<OPENGL_RENDER_LIST_DEFERRED>& GetBarrelList() const noexcept
+    const std::map<PCB_LAYER_ID, std::shared_ptr<OPENGL_RENDER_LIST_DEFERRED>>& GetZoneLayerLists() const noexcept
     {
-        return m_netBarrels;
+        return m_netZoneLayerLists;
     }
+
+    const std::shared_ptr<OPENGL_RENDER_LIST_DEFERRED>& GetBarrelList() const noexcept { return m_netBarrels; }
 
     void  ApplySetupMaterialsDimming();
     void  SetDimmedLayerMaterial( PCB_LAYER_ID aLayerID );
@@ -89,14 +91,13 @@ public:
     void  Render();
 
 private:
-    EDA_3D_VIEWER_FRAME*          findViewerFrame() const;
-    std::set<int>                 queryHighlightedNets() const;
-    KIGFX::PCB_RENDER_SETTINGS*   getPcbRenderSettings() const;
-    SFVEC3F                       resolveHighlightLayerColor( const BOARD_ITEM* aSampleItem,
-                                                              PCB_LAYER_ID      aLayer ) const;
-    SFVEC3F                       getHighlightLayerColor( PCB_LAYER_ID aLayer ) const;
-    void                          clearMeshes();
-    void                          rebuildMeshes();
+    EDA_3D_VIEWER_FRAME*        findViewerFrame() const;
+    std::set<int>               queryHighlightedNets() const;
+    KIGFX::PCB_RENDER_SETTINGS* getPcbRenderSettings() const;
+    SFVEC3F                     resolveHighlightLayerColor( const BOARD_ITEM* aSampleItem, PCB_LAYER_ID aLayer ) const;
+    SFVEC3F                     getHighlightLayerColor( PCB_LAYER_ID aLayer ) const;
+    void                        clearMeshes();
+    void                        rebuildMeshes();
 
     RENDER_3D_OPENGL& m_renderer;
     const BOARD*      m_cachedBoard = nullptr;

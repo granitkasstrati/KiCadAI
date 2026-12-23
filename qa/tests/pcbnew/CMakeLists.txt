@@ -34,6 +34,7 @@ set( QA_PCBNEW_SRCS
     test_bbox_3d.cpp
     test_creepage_groove_order.cpp
     test_3d_viewer_layer_presets.cpp
+    test_3d_net_highlight.cpp
     test_array_pad_name_provider.cpp
     test_barcode_load_save.cpp
     test_extruded_body_load_save.cpp
@@ -416,6 +417,10 @@ include_directories(
     ${CMAKE_SOURCE_DIR}/qa/qa_utils
     ${CMAKE_SOURCE_DIR}/qa/mocks/include
     ${INC_AFTER}
+)
+
+set_source_files_properties( test_3d_net_highlight.cpp PROPERTIES
+    INCLUDE_DIRECTORIES "${CMAKE_SOURCE_DIR}/3d-viewer/3d_rendering;${CMAKE_SOURCE_DIR}/3d-viewer/3d_canvas"
 )
 
 target_link_libraries( qa_pcbnew

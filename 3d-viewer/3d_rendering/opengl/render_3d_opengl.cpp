@@ -1249,8 +1249,8 @@ void RENDER_3D_OPENGL::get3dModelsFromFootprint( std::list<MODELTORENDER> &aDstR
                                                  bool aRenderTransparentOnly, bool aIsSelected )
 {
     const float opacityScale = ( m_netHighlight && m_netHighlight->IsActive() )
-                                     ? m_netHighlight->GetFootprintOpacityScale( aFootprint )
-                                     : 1.0f;
+                                       ? m_netHighlight->GetFootprintOpacityScale( aFootprint )
+                                       : 1.0f;
 
     if( !aFootprint->Models().empty() )
     {
@@ -1320,8 +1320,7 @@ void RENDER_3D_OPENGL::get3dModelsFromFootprint( std::list<MODELTORENDER> &aDstR
 
                     aDstRenderList.emplace_back( modelworldMatrix, modelPtr,
                                                  aRenderTransparentOnly ? effectiveOpacity : 1.0f,
-                                                 aRenderTransparentOnly,
-                                                 aFootprint->IsSelected() || aIsSelected );
+                                                 aRenderTransparentOnly, aFootprint->IsSelected() || aIsSelected );
                 }
             }
         }
@@ -1368,9 +1367,10 @@ void RENDER_3D_OPENGL::renderPlaceholderForFootprint( std::list<MODELTORENDER>& 
     mtx = glm::translate( mtx, SFVEC3F( offsetX, offsetY, offsetZ ) );
     mtx = glm::scale( mtx, SFVEC3F( scaleX, scaleY, scaleZ ) );
 
-    const float effectiveOpacity = aOpacity * ( ( m_netHighlight && m_netHighlight->IsActive() )
-                                                          ? m_netHighlight->GetFootprintOpacityScale( aFootprint )
-                                                          : 1.0f );
+    const float effectiveOpacity = aOpacity
+                                   * ( ( m_netHighlight && m_netHighlight->IsActive() )
+                                               ? m_netHighlight->GetFootprintOpacityScale( aFootprint )
+                                               : 1.0f );
     bool        placeholderOpaque = effectiveOpacity >= 1.0f;
 
     if( ( !aRenderTransparentOnly && m_placeholderModel->HasOpaqueMeshes() && placeholderOpaque )

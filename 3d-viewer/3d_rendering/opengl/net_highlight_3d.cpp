@@ -108,7 +108,7 @@ std::set<int> NET_HIGHLIGHT_3D::queryHighlightedNets() const
         PCB_BASE_FRAME* pcbFrame = viewerFrame->Parent();
 
         if( pcbFrame && pcbFrame->GetCanvas() && pcbFrame->GetCanvas()->GetView()
-                && pcbFrame->GetCanvas()->GetView()->GetPainter() )
+            && pcbFrame->GetCanvas()->GetView()->GetPainter() )
         {
             KIGFX::RENDER_SETTINGS* settings = pcbFrame->GetCanvas()->GetView()->GetPainter()->GetSettings();
 
@@ -145,14 +145,14 @@ std::set<int> NET_HIGHLIGHT_3D::queryHighlightedNets() const
 
 bool NET_HIGHLIGHT_3D::SyncState()
 {
-    std::set<int>                   currentNets = queryHighlightedNets();
-    const BOARD*                    currentBoard = m_renderer.m_boardAdapter.GetBoard();
-    const EDA_3D_VIEWER_SETTINGS*   cfg = m_renderer.m_boardAdapter.m_Cfg;
-    const bool                      showZones = cfg ? cfg->m_Render.show_zones : true;
-    const bool                      copperThickness = cfg ? cfg->m_Render.opengl_copper_thickness : true;
+    std::set<int>                 currentNets = queryHighlightedNets();
+    const BOARD*                  currentBoard = m_renderer.m_boardAdapter.GetBoard();
+    const EDA_3D_VIEWER_SETTINGS* cfg = m_renderer.m_boardAdapter.m_Cfg;
+    const bool                    showZones = cfg ? cfg->m_Render.show_zones : true;
+    const bool                    copperThickness = cfg ? cfg->m_Render.opengl_copper_thickness : true;
 
     if( currentBoard != m_cachedBoard || currentNets != m_activeNetCodes || showZones != m_cachedShowZones
-            || copperThickness != m_cachedCopperThickness )
+        || copperThickness != m_cachedCopperThickness )
     {
         m_cachedBoard = currentBoard;
         m_activeNetCodes = std::move( currentNets );
@@ -161,10 +161,8 @@ bool NET_HIGHLIGHT_3D::SyncState()
         clearMeshes();
         m_meshDirty = true;
 
-        wxLogTrace( wxT( "KI_TRACE_EDA_3D_VIEWER" ),
-                    wxT( "NET_HIGHLIGHT_3D::SyncState active nets=%zu first=%d" ),
-                    m_activeNetCodes.size(),
-                    m_activeNetCodes.empty() ? -1 : *m_activeNetCodes.begin() );
+        wxLogTrace( wxT( "KI_TRACE_EDA_3D_VIEWER" ), wxT( "NET_HIGHLIGHT_3D::SyncState active nets=%zu first=%d" ),
+                    m_activeNetCodes.size(), m_activeNetCodes.empty() ? -1 : *m_activeNetCodes.begin() );
     }
 
     if( !m_activeNetCodes.empty() && m_meshDirty )
@@ -311,13 +309,12 @@ void NET_HIGHLIGHT_3D::rebuildMeshes()
             if( !via->IsOnLayer( layer ) )
                 continue;
 
-            const bool cappedOuter = ( via->ResolveCappingMode() == CAPPING_MODE::CAPPED )
-                                     && ( layer == F_Cu || layer == B_Cu );
+            const bool cappedOuter =
+                    ( via->ResolveCappingMode() == CAPPING_MODE::CAPPED ) && ( layer == F_Cu || layer == B_Cu );
 
             if( !cappedOuter && via->GetDrillValue() > 0 )
             {
-                TransformCircleToPolygon( holePoly, via->GetPosition(),
-                                          via->GetDrillValue() / 2 + platingThickness,
+                TransformCircleToPolygon( holePoly, via->GetPosition(), via->GetDrillValue() / 2 + platingThickness,
                                           via->GetMaxError(), ERROR_INSIDE );
             }
         }
@@ -341,43 +338,43 @@ void NET_HIGHLIGHT_3D::rebuildMeshes()
         float zBot = 0.0f;
         m_renderer.getLayerZPos( layer, zTop, zBot );
 
-        auto buildLayerRenderList =
-                [&]( SHAPE_POLY_SET& aPoly, bool aTransparent ) -> std::shared_ptr<OPENGL_RENDER_LIST_DEFERRED>
-                {
-                    if( aPoly.IsEmpty() )
-                        return nullptr;
+        auto buildLayerRenderList = [&]( SHAPE_POLY_SET& aPoly,
+                                         bool            aTransparent ) -> std::shared_ptr<OPENGL_RENDER_LIST_DEFERRED>
+        {
+            if( aPoly.IsEmpty() )
+                return nullptr;
 
-                    aPoly.Simplify();
+            aPoly.Simplify();
 
-                    if( !holePoly.IsEmpty() )
-                        aPoly.BooleanSubtract( holePoly );
+            if( !holePoly.IsEmpty() )
+                aPoly.BooleanSubtract( holePoly );
 
-                    if( !adapter.GetBoardPoly().IsEmpty() && !adapter.m_Cfg->m_Render.show_off_board_silk )
-                        aPoly.BooleanIntersection( adapter.GetBoardPoly() );
+            if( !adapter.GetBoardPoly().IsEmpty() && !adapter.m_Cfg->m_Render.show_off_board_silk )
+                aPoly.BooleanIntersection( adapter.GetBoardPoly() );
 
-                    if( aPoly.IsEmpty() )
-                        return nullptr;
+            if( aPoly.IsEmpty() )
+                return nullptr;
 
-                    CONTAINER_2D triContainer;
-                    ConvertPolygonToTriangles( aPoly, triContainer, unitScale, *board );
+            CONTAINER_2D triContainer;
+            ConvertPolygonToTriangles( aPoly, triContainer, unitScale, *board );
 
-                    if( triContainer.GetList().empty() )
-                        return nullptr;
+            if( triContainer.GetList().empty() )
+                return nullptr;
 
-                    auto displayList = std::make_shared<TRIANGLE_DISPLAY_LIST>( triContainer.GetList().size() );
+            auto displayList = std::make_shared<TRIANGLE_DISPLAY_LIST>( triContainer.GetList().size() );
 
-                    for( const OBJECT_2D* obj : triContainer.GetList() )
-                    {
-                        const TRIANGLE_2D* tri = static_cast<const TRIANGLE_2D*>( obj );
-                        m_renderer.addTopAndBottomTriangles( displayList, tri->GetP1(), tri->GetP2(), tri->GetP3(),
-                                                             zTop, zBot );
-                    }
+            for( const OBJECT_2D* obj : triContainer.GetList() )
+            {
+                const TRIANGLE_2D* tri = static_cast<const TRIANGLE_2D*>( obj );
+                m_renderer.addTopAndBottomTriangles( displayList, tri->GetP1(), tri->GetP2(), tri->GetP3(), zTop,
+                                                     zBot );
+            }
 
-                    if( m_cachedCopperThickness && aPoly.OutlineCount() > 0 )
-                        displayList->AddToMiddleContours( aPoly, zBot, zTop, unitScale, false );
+            if( m_cachedCopperThickness && aPoly.OutlineCount() > 0 )
+                displayList->AddToMiddleContours( aPoly, zBot, zTop, unitScale, false );
 
-                    return std::make_shared<OPENGL_RENDER_LIST_DEFERRED>( displayList, 0, zBot, zTop, aTransparent );
-                };
+            return std::make_shared<OPENGL_RENDER_LIST_DEFERRED>( displayList, 0, zBot, zTop, aTransparent );
+        };
 
         if( auto copperList = buildLayerRenderList( layerPoly, false ) )
             m_netLayerLists[layer] = std::move( copperList );
@@ -418,8 +415,8 @@ void NET_HIGHLIGHT_3D::rebuildMeshes()
         float zTopPlated = zTop;
         float zBotPlated = zBot;
 
-        for( const PADSTACK::DRILL_PROPS& backdrill : { via->Padstack().SecondaryDrill(),
-                                                        via->Padstack().TertiaryDrill() } )
+        for( const PADSTACK::DRILL_PROPS& backdrill :
+             { via->Padstack().SecondaryDrill(), via->Padstack().TertiaryDrill() } )
         {
             if( backdrill.start == F_Cu && backdrill.size.x > 0 )
             {
@@ -431,11 +428,10 @@ void NET_HIGHLIGHT_3D::rebuildMeshes()
 
                 float zEnd = 0.0f;
 
-                if( m_renderer.appendPostMachiningGeometry( barrelTriangles, center,
-                                                            PAD_DRILL_POST_MACHINING_MODE::COUNTERSINK,
-                                                            backdrill.size.x, depthIU,
-                                                            EDA_ANGLE( 118.0, DEGREES_T ), holeInnerR, zTop,
-                                                            true, platingThickness3d, unitScale, &zEnd ) )
+                if( m_renderer.appendPostMachiningGeometry(
+                            barrelTriangles, center, PAD_DRILL_POST_MACHINING_MODE::COUNTERSINK, backdrill.size.x,
+                            depthIU, EDA_ANGLE( 118.0, DEGREES_T ), holeInnerR, zTop, true, platingThickness3d,
+                            unitScale, &zEnd ) )
                 {
                     zTopPlated = std::min( zTopPlated, zEnd );
                 }
@@ -450,11 +446,10 @@ void NET_HIGHLIGHT_3D::rebuildMeshes()
 
                 float zEnd = 0.0f;
 
-                if( m_renderer.appendPostMachiningGeometry( barrelTriangles, center,
-                                                            PAD_DRILL_POST_MACHINING_MODE::COUNTERSINK,
-                                                            backdrill.size.x, depthIU,
-                                                            EDA_ANGLE( 118.0, DEGREES_T ), holeInnerR, zBot,
-                                                            false, platingThickness3d, unitScale, &zEnd ) )
+                if( m_renderer.appendPostMachiningGeometry(
+                            barrelTriangles, center, PAD_DRILL_POST_MACHINING_MODE::COUNTERSINK, backdrill.size.x,
+                            depthIU, EDA_ANGLE( 118.0, DEGREES_T ), holeInnerR, zBot, false, platingThickness3d,
+                            unitScale, &zEnd ) )
                 {
                     zBotPlated = std::max( zBotPlated, zEnd );
                 }
@@ -462,30 +457,30 @@ void NET_HIGHLIGHT_3D::rebuildMeshes()
         }
 
         if( via->GetFrontPostMachiningMode() == PAD_DRILL_POST_MACHINING_MODE::COUNTERBORE
-                || via->GetFrontPostMachiningMode() == PAD_DRILL_POST_MACHINING_MODE::COUNTERSINK )
+            || via->GetFrontPostMachiningMode() == PAD_DRILL_POST_MACHINING_MODE::COUNTERSINK )
         {
             float zEnd = 0.0f;
 
             if( m_renderer.appendPostMachiningGeometry(
                         barrelTriangles, center, via->GetFrontPostMachiningMode(), via->GetFrontPostMachiningSize(),
                         via->GetFrontPostMachiningDepth(),
-                        EDA_ANGLE( via->GetFrontPostMachiningAngle(), TENTHS_OF_A_DEGREE_T ), holeInnerR, zTop,
-                        true, platingThickness3d, unitScale, &zEnd ) )
+                        EDA_ANGLE( via->GetFrontPostMachiningAngle(), TENTHS_OF_A_DEGREE_T ), holeInnerR, zTop, true,
+                        platingThickness3d, unitScale, &zEnd ) )
             {
                 zTopPlated = std::min( zTopPlated, zEnd );
             }
         }
 
         if( via->GetBackPostMachiningMode() == PAD_DRILL_POST_MACHINING_MODE::COUNTERBORE
-                || via->GetBackPostMachiningMode() == PAD_DRILL_POST_MACHINING_MODE::COUNTERSINK )
+            || via->GetBackPostMachiningMode() == PAD_DRILL_POST_MACHINING_MODE::COUNTERSINK )
         {
             float zEnd = 0.0f;
 
             if( m_renderer.appendPostMachiningGeometry(
                         barrelTriangles, center, via->GetBackPostMachiningMode(), via->GetBackPostMachiningSize(),
                         via->GetBackPostMachiningDepth(),
-                        EDA_ANGLE( via->GetBackPostMachiningAngle(), TENTHS_OF_A_DEGREE_T ), holeInnerR, zBot,
-                        false, platingThickness3d, unitScale, &zEnd ) )
+                        EDA_ANGLE( via->GetBackPostMachiningAngle(), TENTHS_OF_A_DEGREE_T ), holeInnerR, zBot, false,
+                        platingThickness3d, unitScale, &zEnd ) )
             {
                 zBotPlated = std::max( zBotPlated, zEnd );
             }
@@ -493,8 +488,8 @@ void NET_HIGHLIGHT_3D::rebuildMeshes()
 
         if( zTopPlated > zBotPlated )
         {
-            m_renderer.generateCylinder( center, holeInnerR, holeInnerR + platingThickness3d,
-                                         zTopPlated, zBotPlated, nrSegments, barrelTriangles );
+            m_renderer.generateCylinder( center, holeInnerR, holeInnerR + platingThickness3d, zTopPlated, zBotPlated,
+                                         nrSegments, barrelTriangles );
         }
     }
 
@@ -525,30 +520,30 @@ void NET_HIGHLIGHT_3D::rebuildMeshes()
             float zBotPlated = padZBot;
 
             if( pad->GetFrontPostMachiningMode() == PAD_DRILL_POST_MACHINING_MODE::COUNTERBORE
-                    || pad->GetFrontPostMachiningMode() == PAD_DRILL_POST_MACHINING_MODE::COUNTERSINK )
+                || pad->GetFrontPostMachiningMode() == PAD_DRILL_POST_MACHINING_MODE::COUNTERSINK )
             {
                 float zEnd = 0.0f;
 
                 if( m_renderer.appendPostMachiningGeometry(
                             barrelTriangles, padCenter, pad->GetFrontPostMachiningMode(),
                             pad->GetFrontPostMachiningSize(), pad->GetFrontPostMachiningDepth(),
-                            EDA_ANGLE( pad->GetFrontPostMachiningAngle(), TENTHS_OF_A_DEGREE_T ), holeInnerR,
-                            padZTop, true, platingThickness3d, unitScale, &zEnd ) )
+                            EDA_ANGLE( pad->GetFrontPostMachiningAngle(), TENTHS_OF_A_DEGREE_T ), holeInnerR, padZTop,
+                            true, platingThickness3d, unitScale, &zEnd ) )
                 {
                     zTopPlated = std::min( zTopPlated, zEnd );
                 }
             }
 
             if( pad->GetBackPostMachiningMode() == PAD_DRILL_POST_MACHINING_MODE::COUNTERBORE
-                    || pad->GetBackPostMachiningMode() == PAD_DRILL_POST_MACHINING_MODE::COUNTERSINK )
+                || pad->GetBackPostMachiningMode() == PAD_DRILL_POST_MACHINING_MODE::COUNTERSINK )
             {
                 float zEnd = 0.0f;
 
                 if( m_renderer.appendPostMachiningGeometry(
                             barrelTriangles, padCenter, pad->GetBackPostMachiningMode(),
                             pad->GetBackPostMachiningSize(), pad->GetBackPostMachiningDepth(),
-                            EDA_ANGLE( pad->GetBackPostMachiningAngle(), TENTHS_OF_A_DEGREE_T ), holeInnerR,
-                            padZBot, false, platingThickness3d, unitScale, &zEnd ) )
+                            EDA_ANGLE( pad->GetBackPostMachiningAngle(), TENTHS_OF_A_DEGREE_T ), holeInnerR, padZBot,
+                            false, platingThickness3d, unitScale, &zEnd ) )
                 {
                     zBotPlated = std::max( zBotPlated, zEnd );
                 }
@@ -556,8 +551,8 @@ void NET_HIGHLIGHT_3D::rebuildMeshes()
 
             if( zTopPlated > zBotPlated )
             {
-                m_renderer.generateCylinder( padCenter, holeInnerR, holeInnerR + platingThickness3d,
-                                             zTopPlated, zBotPlated, nrSegments, barrelTriangles );
+                m_renderer.generateCylinder( padCenter, holeInnerR, holeInnerR + platingThickness3d, zTopPlated,
+                                             zBotPlated, nrSegments, barrelTriangles );
             }
         }
         else
@@ -588,8 +583,8 @@ void NET_HIGHLIGHT_3D::rebuildMeshes()
     }
 
     if( barrelTriangles->m_layer_top_triangles->GetVertexSize() > 0
-            || barrelTriangles->m_layer_bot_triangles->GetVertexSize() > 0
-            || barrelTriangles->m_layer_middle_contours_quads->GetVertexSize() > 0 )
+        || barrelTriangles->m_layer_bot_triangles->GetVertexSize() > 0
+        || barrelTriangles->m_layer_middle_contours_quads->GetVertexSize() > 0 )
     {
         m_netBarrels = std::make_shared<OPENGL_RENDER_LIST_DEFERRED>( barrelTriangles, 0, 0.0f, 0.0f );
     }
@@ -653,8 +648,7 @@ void NET_HIGHLIGHT_3D::SetDimmedLayerMaterial( PCB_LAYER_ID aLayerID )
     case F_Mask:
     case B_Mask:
     {
-        const SFVEC4F layerColor = ( aLayerID == F_Mask ) ? adapter.m_SolderMaskColorTop
-                                                          : adapter.m_SolderMaskColorBot;
+        const SFVEC4F layerColor = ( aLayerID == F_Mask ) ? adapter.m_SolderMaskColorTop : adapter.m_SolderMaskColorBot;
 
         mats.m_SolderMask.m_Diffuse = SFVEC3F( layerColor.r, layerColor.g, layerColor.b ) * DIM_FACTOR;
         mats.m_SolderMask.m_Transparency = 1.0f - ( layerColor.a * SOLDER_MASK_ALPHA_SCALE );
@@ -667,27 +661,30 @@ void NET_HIGHLIGHT_3D::SetDimmedLayerMaterial( PCB_LAYER_ID aLayerID )
 
     case B_Paste:
     case F_Paste:
-        mats.m_Paste.m_Diffuse = SFVEC3F( adapter.m_SolderPasteColor.r, adapter.m_SolderPasteColor.g,
-                                          adapter.m_SolderPasteColor.b ) * DIM_FACTOR;
+        mats.m_Paste.m_Diffuse =
+                SFVEC3F( adapter.m_SolderPasteColor.r, adapter.m_SolderPasteColor.g, adapter.m_SolderPasteColor.b )
+                * DIM_FACTOR;
         OglSetMaterial( mats.m_Paste, 1.0f );
         break;
 
     case B_SilkS:
         mats.m_SilkSBot.m_Diffuse = SFVEC3F( adapter.m_SilkScreenColorBot.r, adapter.m_SilkScreenColorBot.g,
-                                             adapter.m_SilkScreenColorBot.b ) * DIM_FACTOR;
+                                             adapter.m_SilkScreenColorBot.b )
+                                    * DIM_FACTOR;
         OglSetMaterial( mats.m_SilkSBot, 1.0f );
         break;
 
     case F_SilkS:
         mats.m_SilkSTop.m_Diffuse = SFVEC3F( adapter.m_SilkScreenColorTop.r, adapter.m_SilkScreenColorTop.g,
-                                             adapter.m_SilkScreenColorTop.b ) * DIM_FACTOR;
+                                             adapter.m_SilkScreenColorTop.b )
+                                    * DIM_FACTOR;
         OglSetMaterial( mats.m_SilkSTop, 1.0f );
         break;
 
     case B_Adhes:
     case F_Adhes:
-        mats.m_Adhesive.m_Diffuse = SFVEC3F( adapter.m_AdhesiveColor.r, adapter.m_AdhesiveColor.g,
-                                             adapter.m_AdhesiveColor.b ) * DIM_FACTOR;
+        mats.m_Adhesive.m_Diffuse =
+                SFVEC3F( adapter.m_AdhesiveColor.r, adapter.m_AdhesiveColor.g, adapter.m_AdhesiveColor.b ) * DIM_FACTOR;
         OglSetMaterial( mats.m_Adhesive, 1.0f );
         break;
 
@@ -706,15 +703,15 @@ void NET_HIGHLIGHT_3D::SetDimmedLayerMaterial( PCB_LAYER_ID aLayerID )
         {
         case Dwgs_User: mats.m_Plastic.m_Diffuse = adapter.m_UserDrawingsColor; break;
         case Cmts_User: mats.m_Plastic.m_Diffuse = adapter.m_UserCommentsColor; break;
-        case Eco1_User: mats.m_Plastic.m_Diffuse = adapter.m_ECO1Color;         break;
-        case Eco2_User: mats.m_Plastic.m_Diffuse = adapter.m_ECO2Color;         break;
+        case Eco1_User: mats.m_Plastic.m_Diffuse = adapter.m_ECO1Color; break;
+        case Eco2_User: mats.m_Plastic.m_Diffuse = adapter.m_ECO2Color; break;
         case Edge_Cuts: mats.m_Plastic.m_Diffuse = adapter.m_UserDrawingsColor; break;
-        case Margin:    mats.m_Plastic.m_Diffuse = adapter.m_UserDrawingsColor; break;
-        case F_Fab:     mats.m_Plastic.m_Diffuse = adapter.m_FFabColor;         break;
-        case B_Fab:     mats.m_Plastic.m_Diffuse = adapter.m_BFabColor;         break;
-        case F_CrtYd:   mats.m_Plastic.m_Diffuse = adapter.m_FCourtyardColor;   break;
-        case B_CrtYd:   mats.m_Plastic.m_Diffuse = adapter.m_BCourtyardColor;   break;
-        default:        mats.m_Plastic.m_Diffuse = adapter.GetLayerColor( aLayerID ); break;
+        case Margin: mats.m_Plastic.m_Diffuse = adapter.m_UserDrawingsColor; break;
+        case F_Fab: mats.m_Plastic.m_Diffuse = adapter.m_FFabColor; break;
+        case B_Fab: mats.m_Plastic.m_Diffuse = adapter.m_BFabColor; break;
+        case F_CrtYd: mats.m_Plastic.m_Diffuse = adapter.m_FCourtyardColor; break;
+        case B_CrtYd: mats.m_Plastic.m_Diffuse = adapter.m_BCourtyardColor; break;
+        default: mats.m_Plastic.m_Diffuse = adapter.GetLayerColor( aLayerID ); break;
         }
 
         mats.m_Plastic.m_Diffuse *= DIM_FACTOR;
@@ -768,7 +765,7 @@ KIGFX::PCB_RENDER_SETTINGS* NET_HIGHLIGHT_3D::getPcbRenderSettings() const
     PCB_BASE_FRAME* pcbFrame = viewerFrame->Parent();
 
     if( !pcbFrame || !pcbFrame->GetCanvas() || !pcbFrame->GetCanvas()->GetView()
-            || !pcbFrame->GetCanvas()->GetView()->GetPainter() )
+        || !pcbFrame->GetCanvas()->GetView()->GetPainter() )
     {
         return nullptr;
     }
@@ -847,21 +844,20 @@ void NET_HIGHLIGHT_3D::Render()
         }
     }
 
-    auto buildLayerMaterial =
-            [this]( PCB_LAYER_ID aLayer ) -> SMATERIAL
-            {
-                const SFVEC3F layerColor = getHighlightLayerColor( aLayer );
-                SMATERIAL     mat;
-                mat.m_Diffuse = layerColor;
-                mat.m_Ambient = layerColor * 0.35f;
-                mat.m_Specular = SFVEC3F( std::min( 1.0f, layerColor.r * 0.6f + 0.4f ),
-                                          std::min( 1.0f, layerColor.g * 0.6f + 0.4f ),
-                                          std::min( 1.0f, layerColor.b * 0.6f + 0.4f ) );
-                mat.m_Emissive = layerColor * 0.20f;
-                mat.m_Shininess = 0.35f;
-                mat.m_Transparency = 0.0f;
-                return mat;
-            };
+    auto buildLayerMaterial = [this]( PCB_LAYER_ID aLayer ) -> SMATERIAL
+    {
+        const SFVEC3F layerColor = getHighlightLayerColor( aLayer );
+        SMATERIAL     mat;
+        mat.m_Diffuse = layerColor;
+        mat.m_Ambient = layerColor * 0.35f;
+        mat.m_Specular =
+                SFVEC3F( std::min( 1.0f, layerColor.r * 0.6f + 0.4f ), std::min( 1.0f, layerColor.g * 0.6f + 0.4f ),
+                         std::min( 1.0f, layerColor.b * 0.6f + 0.4f ) );
+        mat.m_Emissive = layerColor * 0.20f;
+        mat.m_Shininess = 0.35f;
+        mat.m_Transparency = 0.0f;
+        return mat;
+    };
 
     for( const auto& [layer, listDef] : m_netLayerLists )
     {
