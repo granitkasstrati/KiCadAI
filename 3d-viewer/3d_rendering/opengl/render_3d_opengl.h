@@ -52,11 +52,15 @@ typedef std::list<std::shared_ptr<TRIANGLE_DISPLAY_LIST>>                    LIS
 
 #define SIZE_OF_CIRCLE_TEXTURE 1024
 
+class NET_HIGHLIGHT_3D;
+
 /**
  * Object to render the board using openGL.
  */
 class RENDER_3D_OPENGL : public RENDER_3D_BASE
 {
+    friend class NET_HIGHLIGHT_3D;
+
 public:
     explicit RENDER_3D_OPENGL( EDA_3D_CANVAS* aCanvas, BOARD_ADAPTER& aAdapter, CAMERA& aCamera );
 
@@ -367,6 +371,8 @@ private:
     std::map<const FOOTPRINT*, std::shared_ptr<OPENGL_RENDER_LIST_DEFERRED>> m_extrudedBodyLists;
     std::map<const FOOTPRINT*, std::shared_ptr<OPENGL_RENDER_LIST_DEFERRED>> m_extrudedPadLists;
     std::map<const FOOTPRINT*, std::shared_ptr<OPENGL_RENDER_LIST_DEFERRED>> m_extrudedPegLists;
+
+    std::unique_ptr<NET_HIGHLIGHT_3D> m_netHighlight;
 };
 
 #endif // RENDER_3D_OPENGL_H

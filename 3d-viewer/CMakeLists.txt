@@ -36,6 +36,7 @@ set(3D-VIEWER_SRCS
     3d_rendering/opengl/3d_model.cpp
     3d_rendering/opengl/opengl_utils.cpp
     3d_rendering/opengl/create_scene.cpp
+    3d_rendering/opengl/net_highlight_3d.cpp
     3d_rendering/opengl/render_3d_opengl.cpp
     3d_rendering/opengl/layer_triangles.cpp
     3d_rendering/opengl/3d_spheres_gizmo.cpp
