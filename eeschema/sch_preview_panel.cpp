@@ -96,7 +96,6 @@ void SCH_PREVIEW_PANEL::OnShow()
     //m_view->RecacheAllItems();
 }
 
-
 void SCH_PREVIEW_PANEL::setDefaultLayerDeps()
 {
     // An alias's fields don't know how to substitute in their parent's values, so we

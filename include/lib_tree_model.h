@@ -30,6 +30,7 @@
 #include <wx/string.h>
 #include <eda_pattern_match.h>
 #include <lib_tree_item.h>
+#include <mutex>
 
 
 /**
@@ -153,6 +154,8 @@ public:
 
     /// Shown greyed because it cannot be chosen here
     bool                         m_Unavailable;
+
+    std::vector<std::mutex>*     m_Mutexes;
 
 protected:
     std::vector<SEARCH_TERM> m_sourceSearchTerms;
@@ -303,6 +306,8 @@ public:
 
     void UpdateScore( const std::vector<std::unique_ptr<EDA_COMBINED_MATCHER>>& aMatchers,
                       std::function<bool( LIB_TREE_NODE& aNode )>* aFilter ) override;
+
+    std::vector<std::mutex> m_RootMutexes;
 };
 
 

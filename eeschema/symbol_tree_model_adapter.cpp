@@ -37,6 +37,7 @@
 #include <string_utils.h>
 #include <trace_helpers.h>
 #include <libraries/symbol_library_adapter.h>
+#include "multithreading.h"
 
 
 wxObjectDataPtr<LIB_TREE_MODEL_ADAPTER>
@@ -134,67 +135,74 @@ void SYMBOL_TREE_MODEL_ADAPTER::AddLibraries( SCH_BASE_FRAME* aFrame )
 
     bool anyLoaded = false;
 
-    for( const wxString& lib : toLoad )
-    {
-        std::optional<LIB_STATUS> status = m_adapter->GetLibraryStatus( lib );
-
-        if( status && status->load_status == LOAD_STATUS::LOAD_ERROR )
-            continue;
-
-        if( !status || status->load_status != LOAD_STATUS::LOADED )
-        {
-            m_pending_load_libraries.insert( lib );
-            continue;
-        }
-
-        anyLoaded = true;
-
-        std::optional<const LIBRARY_TABLE_ROW*> rowResult = manager.GetRow( LIBRARY_TABLE_TYPE::SYMBOL, lib );
-
-        wxCHECK2( rowResult, continue );
-
-        wxString libDescription = ( *rowResult )->Description();
-
-        std::vector<LIB_SYMBOL*> libSymbols = m_adapter->GetSymbols( lib );
-
-        for( const wxString& column : m_adapter->GetAvailableExtraFields( lib ) )
-            addColumnIfNecessary( column );
-
-        if( m_adapter->SupportsSubLibraries( lib ) )
-        {
-            for( const auto& [nickname, description] : m_adapter->GetSubLibraries( lib ) )
+    std::mutex libraryStatusLock;
+    MapParallel<wxString>(
+            [&]( wxString& lib )
             {
-                wxString suffix = lib.IsEmpty() ? wxString( wxT( "" ) )
-                                                : wxString::Format( wxT( " - %s" ), nickname );
-                wxString name = wxString::Format( wxT( "%s%s" ), lib, suffix );
-                wxString desc = description;
-
-                if( !libDescription.IsEmpty() )
+                std::optional<LIB_STATUS> status;
                 {
-                    desc = wxString::Format( wxT( "%s (%s)" ),
-                                             libDescription,
-                                             desc.IsEmpty() ? lib : desc );
+                    std::scoped_lock lock( libraryStatusLock );
+                    status = m_adapter->GetLibraryStatus( lib );
                 }
 
-                UTF8 utf8Lib( nickname );
+                if( status && status->load_status == LOAD_STATUS::LOAD_ERROR )
+                    return;
 
-                std::vector<LIB_SYMBOL*> symbols;
+                if( !status || status->load_status != LOAD_STATUS::LOADED )
+                {
+                    m_pending_load_libraries.insert( lib );
+                    return;
+                }
 
-                std::copy_if( libSymbols.begin(), libSymbols.end(),
-                              std::back_inserter( symbols ),
-                              [&utf8Lib]( LIB_SYMBOL* aSym )
-                              {
-                                  return utf8Lib == aSym->GetLibId().GetSubLibraryName();
-                              } );
+                anyLoaded = true;
 
-                addFunc( name, symbols, desc );
-            }
-        }
-        else
-        {
-            addFunc( lib, libSymbols, libDescription );
-        }
-    }
+                std::optional<const LIBRARY_TABLE_ROW*> rowResult = manager.GetRow( LIBRARY_TABLE_TYPE::SYMBOL, lib );
+
+                wxCHECK2( rowResult, return );
+
+                wxString libDescription = ( *rowResult )->Description();
+
+                std::vector<LIB_SYMBOL*> libSymbols = m_adapter->GetSymbols( lib );
+
+                for( const wxString& column : m_adapter->GetAvailableExtraFields( lib ) )
+                    addColumnIfNecessary( column );
+
+                if( m_adapter->SupportsSubLibraries( lib ) )
+                {
+                    for( const auto& [nickname, description] : m_adapter->GetSubLibraries( lib ) )
+                    {
+                        wxString suffix = lib.IsEmpty() ? wxString( wxT( "" ) ) 
+                                                        : wxString::Format( wxT( " - %s" ), nickname );
+                        wxString name = wxString::Format( wxT( "%s%s" ), lib, suffix );
+                        wxString desc = description;
+
+                        if( !libDescription.IsEmpty() )
+                        {
+                            desc = wxString::Format( wxT( "%s (%s)" ), 
+                                                     libDescription,
+                                                     desc.IsEmpty() ? lib : desc );
+                        }
+
+                        UTF8 utf8Lib( nickname );
+
+                        std::vector<LIB_SYMBOL*> symbols;
+
+                        std::copy_if( libSymbols.begin(), libSymbols.end(),
+                                      std::back_inserter( symbols ),
+                                      [&utf8Lib]( LIB_SYMBOL* aSym )
+                                      {
+                                          return utf8Lib == aSym->GetLibId().GetSubLibraryName();
+                                      } );
+
+                        addFunc( name, symbols, desc );
+                    }
+                }
+                else
+                {
+                    addFunc( lib, libSymbols, libDescription );
+                }
+            },
+            toLoad );
 
     if( !m_pending_load_libraries.empty() && !m_check_pending_libraries_timer )
     {
