@@ -37,6 +37,7 @@
 #include <board.h>
 #include <board_design_settings.h>
 #include <board_design_settings_defaults.h>
+#include <io/kicad/legacy_format.h>
 #include <component_classes/component_class_manager.h>
 #include <project/net_settings.h>
 #include <embedded_files_parser.h>
@@ -108,6 +109,7 @@ void PCB_IO_KICAD_SEXPR_PARSER::init()
     m_showLegacy5ZoneWarning = true;
     m_tooRecent = false;
     m_requiredVersion = 0;
+    m_containerVersion = 0;
     m_layerIndices.clear();
     m_layerMasks.clear();
     m_resetKIIDMap.clear();
@@ -1235,6 +1237,7 @@ void PCB_IO_KICAD_SEXPR_PARSER::ParseFootprintLib(
 
                     int versionNumber = parseInt( "version" );
 
+                    m_containerVersion = versionNumber;
                     m_requiredVersion = versionNumber;
                     m_tooRecent = ( versionNumber > SEXPR_FOOTPRINT_LIB_FILE_VERSION );
                     SetKnowsBar( m_requiredVersion >= 20240706 ); // Bar token is known from this version
@@ -1310,6 +1313,8 @@ BOARD* PCB_IO_KICAD_SEXPR_PARSER::parseBOARD_unchecked()
             };
 
     std::vector<BOARD_ITEM*> bulkAddedItems;
+    DRILL_ASSIGNMENTS        drillAssignments;
+    LSET                     sourceCopperLayers;
     BOARD_ITEM* item = nullptr;
 
     for( token = NextTok();  token != T_RIGHT;  token = NextTok() )
@@ -1371,13 +1376,9 @@ BOARD* PCB_IO_KICAD_SEXPR_PARSER::parseBOARD_unchecked()
             parseTITLE_BLOCK();
             break;
 
-        case T_layers:
-            parseLayers();
-            break;
+        case T_layers: sourceCopperLayers = parseLayers(); break;
 
-        case T_setup:
-            parseSetup();
-            break;
+        case T_setup: parseSetup( drillAssignments ); break;
 
         case T_property:
             properties.insert( parseBoardProperty() );
@@ -1596,6 +1597,27 @@ BOARD* PCB_IO_KICAD_SEXPR_PARSER::parseBOARD_unchecked()
             wxString err;
             err.Printf( _( "Unknown token '%s'" ), FromUTF8() );
             THROW_PARSE_ERROR( err, CurSource(), CurLine(), CurLineNumber(), CurOffset() );
+        }
+    }
+
+    // Setup and drill charts may precede the layer list. Only incoming keys use the source format.
+    const LSET legacyCopper = LSET::AllCuMask( KICAD_FORMAT::LEGACY::MAX_COPPER_LAYERS );
+    const bool legacyDrillKeys = m_board->GetFileFormatVersionAtLoad() <= LEGACY_32_COPPER_LAYERS
+                                 && legacyCopper.ContainsAll( sourceCopperLayers );
+    DRILL_SYMBOL_PROFILE& profile = m_board->GetDesignSettings().GetDrillSymbolProfile();
+
+    for( const auto& [key, assignment] : drillAssignments )
+        profile.SetAssignment( legacyDrillKeys ? migrateDrillGroupKey( key ) : key, assignment );
+
+    if( legacyDrillKeys )
+    {
+        for( BOARD_ITEM* incoming : bulkAddedItems )
+        {
+            if( incoming->Type() == PCB_DRILL_CHART_T )
+            {
+                for( auto& [row, key] : static_cast<PCB_GENERATED_TABLE*>( incoming )->RowKeys() )
+                    key = migrateDrillGroupKey( key );
+            }
         }
     }
 
@@ -1964,6 +1986,7 @@ void PCB_IO_KICAD_SEXPR_PARSER::parseHeader()
     // Prior to this, bar was a valid string char for unquoted strings.
     SetKnowsBar( m_requiredVersion >= 20240706 );
 
+    m_containerVersion = m_requiredVersion;
     m_board->SetFileFormatVersionAtLoad( m_requiredVersion );
 }
 
@@ -2336,11 +2359,11 @@ void PCB_IO_KICAD_SEXPR_PARSER::parseBoardStackup()
 
         if( type != BS_ITEM_TYPE_UNDEFINED )
         {
-            // A 32-copper-layer board has at most 69 stackup items (32 copper +
-            // 31 dielectric + 6 mask/paste/silk).  Anything far beyond that
-            // indicates a corrupted file.  Parse the item so tokens are consumed
-            // correctly, but don't keep it.
-            static constexpr int MAX_STACKUP_ITEMS = 128;
+            // A full board has at most MAX_CU_LAYERS copper, MAX_CU_LAYERS - 1
+            // dielectric and 6 mask/paste/silk stackup items.  Anything beyond
+            // that indicates a corrupted file.  Parse the item so tokens are
+            // consumed correctly, but don't keep it.
+            static constexpr int MAX_STACKUP_ITEMS = MAX_CU_LAYERS + ( MAX_CU_LAYERS - 1 ) + 6;
 
             itemOwner = std::make_unique<BOARD_STACKUP_ITEM>( type );
             item = itemOwner.get();
@@ -2553,9 +2576,9 @@ void PCB_IO_KICAD_SEXPR_PARSER::createOldLayerMapping( std::unordered_map< std::
 }
 
 
-void PCB_IO_KICAD_SEXPR_PARSER::parseLayers()
+LSET PCB_IO_KICAD_SEXPR_PARSER::parseLayers()
 {
-    wxCHECK_RET( CurTok() == T_layers,
+    wxCHECK_MSG( CurTok() == T_layers, LSET(),
                  wxT( "Cannot parse " ) + GetTokenString( CurTok() ) + wxT( " as layers." ) );
 
     T       token;
@@ -2587,51 +2610,70 @@ void PCB_IO_KICAD_SEXPR_PARSER::parseLayers()
 
     // All Cu layers are parsed, but not the non-cu layers here.
 
+    // We need at least 2 copper layers, at most MAX_CU_LAYERS, and there must be an even
+    // number of them.  Reject the file before any layer is applied to the board.
+    if( cu.size() < 2 || cu.size() > MAX_CU_LAYERS || ( cu.size() % 2 ) != 0 )
+    {
+        wxString err = wxString::Format( _( "%d is not a valid layer count" ), static_cast<int>( cu.size() ) );
+
+        THROW_PARSE_ERROR( err, CurSource(), CurLine(), CurLineNumber(), CurOffset() );
+    }
+
     // The original *.kicad_pcb file format and the inverted
     // Cu stack format both have all the Cu layers first, so use this
     // trick to handle either. The layer number in the (layers ..)
     // s-expression element are ignored.
-    if( cu.size() )
+    // Rework the layer numbers, which changed when the Cu stack
+    // was flipped.  So we instead use position in the list.
+    for( size_t i = 1; i < cu.size() - 1; i++ )
     {
-        // Rework the layer numbers, which changed when the Cu stack
-        // was flipped.  So we instead use position in the list.
-        for( size_t i = 1; i < cu.size() - 1; i++ )
-        {
-            int tmpLayer = LSET::NameToLayer( cu[i].m_name );
+        int tmpLayer = LSET::NameToLayer( cu[i].m_name );
 
-            if( tmpLayer < 0 )
-                tmpLayer = ( i + 1 ) * 2;
+        // NameToLayer derives ids past In62.Cu from the name; fall back to the stack position
+        if( !IsCopperLayer( tmpLayer ) )
+            tmpLayer = InnerCopperLayer( static_cast<int>( i ) );
 
-            cu[i].m_number = tmpLayer;
-        }
-
-        cu[0].m_number = F_Cu;
-        cu[cu.size()-1].m_number = B_Cu;
-
-        for( auto& cu_layer : cu )
-        {
-            enabledLayers.set( cu_layer.m_number );
-
-            if( cu_layer.m_visible )
-                visibleLayers.set( cu_layer.m_number );
-            else
-                anyHidden = true;
-
-            if( !m_preserveDestinationStackup || !m_board->IsLayerEnabled( PCB_LAYER_ID( cu_layer.m_number ) ) )
-            {
-                m_board->SetLayerDescr( PCB_LAYER_ID( cu_layer.m_number ), cu_layer );
-            }
-
-            UTF8 name = cu_layer.m_name;
-
-            m_layerIndices[ name ] = PCB_LAYER_ID( cu_layer.m_number );
-            m_layerMasks[ name ] = LSET( { PCB_LAYER_ID( cu_layer.m_number ) } );
-
-            appendedLayers.push_back( cu_layer );
-        }
-
-        copperLayerCount = cu.size();
+        cu[i].m_number = tmpLayer;
     }
+
+    cu[0].m_number = F_Cu;
+    cu[cu.size() - 1].m_number = B_Cu;
+
+    std::set<wxString> copperNames;
+
+    for( const LAYER& copper : cu )
+    {
+        if( enabledLayers.test( copper.m_number ) || !copperNames.insert( copper.m_name ).second )
+        {
+            wxString err = wxString::Format( _( "Copper layer '%s' has a duplicate name or layer assignment." ),
+                                             copper.m_name );
+            THROW_PARSE_ERROR( err, CurSource(), CurLine(), CurLineNumber(), CurOffset() );
+        }
+
+        enabledLayers.set( copper.m_number );
+    }
+
+    for( auto& cu_layer : cu )
+    {
+        if( cu_layer.m_visible )
+            visibleLayers.set( cu_layer.m_number );
+        else
+            anyHidden = true;
+
+        if( !m_preserveDestinationStackup || !m_board->IsLayerEnabled( PCB_LAYER_ID( cu_layer.m_number ) ) )
+        {
+            m_board->SetLayerDescr( PCB_LAYER_ID( cu_layer.m_number ), cu_layer );
+        }
+
+        UTF8 name = cu_layer.m_name;
+
+        m_layerIndices[name] = PCB_LAYER_ID( cu_layer.m_number );
+        m_layerMasks[name] = LSET( { PCB_LAYER_ID( cu_layer.m_number ) } );
+
+        appendedLayers.push_back( cu_layer );
+    }
+
+    copperLayerCount = cu.size();
 
     // process non-copper layers
     while( token != T_RIGHT )
@@ -2679,14 +2721,6 @@ void PCB_IO_KICAD_SEXPR_PARSER::parseLayers()
         parseLayer( &layer );
     }
 
-    // We need at least 2 copper layers and there must be an even number of them.
-    if( copperLayerCount < 2 || (copperLayerCount % 2) != 0 )
-    {
-        wxString err = wxString::Format( _( "%d is not a valid layer count" ), copperLayerCount );
-
-        THROW_PARSE_ERROR( err, CurSource(), CurLine(), CurLineNumber(), CurOffset() );
-    }
-
     if( m_preserveDestinationStackup )
     {
         m_board->SetCopperLayerCount( std::max( copperLayerCount, m_board->GetCopperLayerCount() ) );
@@ -2705,6 +2739,8 @@ void PCB_IO_KICAD_SEXPR_PARSER::parseLayers()
 
     if( m_appendToExisting && m_layerMappingHandler )
         remapAppendedLayers( appendedLayers, destInitialEnabled, destInitialCopperCount );
+
+    return enabledLayers & LSET::AllCuMask();
 }
 
 
@@ -2857,16 +2893,27 @@ PCB_LAYER_ID PCB_IO_KICAD_SEXPR_PARSER::parseBoardItemLayer()
 }
 
 
-LSET PCB_IO_KICAD_SEXPR_PARSER::parseBoardItemLayersAsMask()
+LSET PCB_IO_KICAD_SEXPR_PARSER::parseBoardItemLayersAsMask( LSET* aHighWildcardLayers )
 {
     wxCHECK_MSG( CurTok() == T_layers, LSET(),
                  wxT( "Cannot parse " ) + GetTokenString( CurTok() ) + wxT( " as item layers." ) );
 
     LSET layerMask;
+    LSET namedLayers;
 
     for( T token = NextTok();  token != T_RIGHT;  token = NextTok() )
     {
-        layerMask |= lookUpLayerSet( m_layerMasks );
+        const LSET layers = lookUpLayerSet( m_layerMasks );
+        layerMask |= layers;
+
+        if( aHighWildcardLayers && curText != "*.Cu" && curText != "*In.Cu" )
+            namedLayers |= layers;
+    }
+
+    if( aHighWildcardLayers )
+    {
+        const LSET highCopper = LSET::AllCuMask() & ~LSET::AllCuMask( KICAD_FORMAT::LEGACY::MAX_COPPER_LAYERS );
+        *aHighWildcardLayers = layerMask & highCopper & ~namedLayers;
     }
 
     return layerMask;
@@ -2899,7 +2946,44 @@ LSET PCB_IO_KICAD_SEXPR_PARSER::parseLayersForCuItemWithSoldermask()
 }
 
 
-void PCB_IO_KICAD_SEXPR_PARSER::parseDrillSymbolProfile()
+std::string PCB_IO_KICAD_SEXPR_PARSER::migrateDrillGroupKey( const std::string& aKey )
+{
+    // The span field is "L<top>-<bottom>" in copper ordinals, and B_Cu's ordinal follows
+    // MAX_CU_LAYERS.  No inner layer had ordinal 31, so 31 can only be B_Cu.
+    static const std::string oldBottom = std::to_string( KICAD_FORMAT::LEGACY::MAX_COPPER_LAYERS - 1 );
+    static const std::string newBottom = std::to_string( CopperLayerToOrdinal( B_Cu ) );
+
+    std::string key;
+    size_t      start = 0;
+
+    while( start <= aKey.size() )
+    {
+        size_t      end = aKey.find( '|', start );
+        std::string field = aKey.substr( start, end == std::string::npos ? std::string::npos : end - start );
+        size_t      dash = field.find( '-' );
+
+        if( field.starts_with( 'L' ) && dash != std::string::npos )
+        {
+            std::string top = field.substr( 1, dash - 1 );
+            std::string bottom = field.substr( dash + 1 );
+
+            field = "L" + ( top == oldBottom ? newBottom : top ) + "-" + ( bottom == oldBottom ? newBottom : bottom );
+        }
+
+        key += field;
+
+        if( end == std::string::npos )
+            break;
+
+        key += '|';
+        start = end + 1;
+    }
+
+    return key;
+}
+
+
+void PCB_IO_KICAD_SEXPR_PARSER::parseDrillSymbolProfile( DRILL_ASSIGNMENTS& aAssignments )
 {
     wxCHECK_RET( CurTok() == T_drill_symbol_profile,
                  wxT( "Cannot parse " ) + GetTokenString( CurTok() ) + wxT( " as a drill symbol profile." ) );
@@ -3066,7 +3150,7 @@ void PCB_IO_KICAD_SEXPR_PARSER::parseDrillSymbolProfile()
             }
 
             if( !key.empty() )
-                profile.SetAssignment( key, assignment );
+                aAssignments.emplace_back( std::move( key ), std::move( assignment ) );
 
             break;
         }
@@ -3079,7 +3163,7 @@ void PCB_IO_KICAD_SEXPR_PARSER::parseDrillSymbolProfile()
 }
 
 
-void PCB_IO_KICAD_SEXPR_PARSER::parseSetup()
+void PCB_IO_KICAD_SEXPR_PARSER::parseSetup( DRILL_ASSIGNMENTS& aAssignments )
 {
     wxCHECK_RET( CurTok() == T_setup,
                  wxT( "Cannot parse " ) + GetTokenString( CurTok() ) + wxT( " as setup." ) );
@@ -3101,9 +3185,7 @@ void PCB_IO_KICAD_SEXPR_PARSER::parseSetup()
 
         switch( token )
         {
-        case T_drill_symbol_profile:
-            parseDrillSymbolProfile();
-            break;
+        case T_drill_symbol_profile: parseDrillSymbolProfile( aAssignments ); break;
 
         case T_stackup:
             if( m_preserveDestinationStackup )
@@ -6314,6 +6396,7 @@ FOOTPRINT* PCB_IO_KICAD_SEXPR_PARSER::parseFOOTPRINT_unchecked( wxArrayString* a
     double   parsedScaleY = 1.0;
 
     std::unique_ptr<FOOTPRINT> footprint = std::make_unique<FOOTPRINT>( m_board );
+    std::vector<std::pair<ZONE*, LSET>> wildcardZones;
 
     footprint->SetInitialComments( aInitialComments );
 
@@ -7144,7 +7227,8 @@ FOOTPRINT* PCB_IO_KICAD_SEXPR_PARSER::parseFOOTPRINT_unchecked( wxArrayString* a
 
         case T_zone:
         {
-            ZONE* zone = parseZONE( footprint.get() );
+            LSET  highWildcardLayers;
+            ZONE* zone = parseZONE( footprint.get(), &highWildcardLayers );
 
             if( zone->GetNumCorners() == 0 )
             {
@@ -7167,6 +7251,9 @@ FOOTPRINT* PCB_IO_KICAD_SEXPR_PARSER::parseFOOTPRINT_unchecked( wxArrayString* a
             }
 
             footprint->Add( zone, ADD_MODE::APPEND, true );
+            if( highWildcardLayers.any() && !zone->GetIsRuleArea() )
+                wildcardZones.emplace_back( zone, highWildcardLayers );
+
             break;
         }
 
@@ -7266,6 +7353,29 @@ FOOTPRINT* PCB_IO_KICAD_SEXPR_PARSER::parseFOOTPRINT_unchecked( wxArrayString* a
                        "fp_line, fp_poly, fp_rect, fp_text, pad, group, generator, model, path, "
                        "solder_mask_margin, solder_paste_margin, solder_paste_margin_ratio, tags, "
                        "thermal_gap, version, zone, zone_connect, component_classes, or custom_property" );
+        }
+    }
+
+    // A footprint can declare its own version after its zones.
+    const int version =
+            footprint->GetFileFormatVersionAtLoad() ? footprint->GetFileFormatVersionAtLoad() : m_containerVersion;
+
+    if( version <= LEGACY_32_COPPER_LAYERS )
+    {
+        for( const auto& [zone, wildcardLayers] : wildcardZones )
+        {
+            LSET       layers = zone->GetLayerSet();
+            const LSET candidates = wildcardLayers & layers;
+
+            for( PCB_LAYER_ID layer : candidates )
+            {
+                const SHAPE_POLY_SET* fill = zone->GetFill( layer );
+
+                if( !fill || fill->IsEmpty() )
+                    layers.reset( layer );
+            }
+
+            zone->SetLayerSetAndRemoveUnusedFills( layers );
         }
     }
 
@@ -9665,7 +9775,7 @@ void PCB_IO_KICAD_SEXPR_PARSER::parseViastack( PCB_VIA* aVia )
 }
 
 
-ZONE* PCB_IO_KICAD_SEXPR_PARSER::parseZONE( BOARD_ITEM_CONTAINER* aParent )
+ZONE* PCB_IO_KICAD_SEXPR_PARSER::parseZONE( BOARD_ITEM_CONTAINER* aParent, LSET* aHighWildcardLayers )
 {
     wxCHECK_MSG( CurTok() == T_zone, nullptr,
                  wxT( "Cannot parse " ) + GetTokenString( CurTok() ) + wxT( " as ZONE." ) );
@@ -9729,12 +9839,15 @@ ZONE* PCB_IO_KICAD_SEXPR_PARSER::parseZONE( BOARD_ITEM_CONTAINER* aParent )
             break;
 
         case T_layer:   // keyword for zones that are on only one layer
+            if( aHighWildcardLayers )
+                aHighWildcardLayers->reset();
+
             zone->SetLayer( parseBoardItemLayer() );
             NeedRIGHT();
             break;
 
         case T_layers:  // keyword for zones that can live on a set of layers
-            zone->SetLayerSet( parseBoardItemLayersAsMask() );
+            zone->SetLayerSet( parseBoardItemLayersAsMask( aHighWildcardLayers ) );
             break;
 
         case T_property:

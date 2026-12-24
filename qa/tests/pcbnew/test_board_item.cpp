@@ -770,4 +770,30 @@ BOOST_AUTO_TEST_CASE( LinearShapeCoverageAreaIsWidthSquared )
 }
 
 
+BOOST_AUTO_TEST_CASE( DetachedViaSpansHighCopperLayers )
+{
+    PCB_VIA via( nullptr );
+    via.SetViaType( VIATYPE::BLIND );
+    via.SetLayerPair( In35_Cu, B_Cu );
+
+    LSET layers;
+    BOOST_REQUIRE_NO_THROW( layers = via.GetLayerSet() );
+    BOOST_CHECK( layers.Contains( In35_Cu ) );
+    BOOST_CHECK( layers.Contains( In62_Cu ) );
+    BOOST_CHECK( layers.Contains( B_Cu ) );
+    BOOST_CHECK( !layers.Contains( In34_Cu ) );
+
+    PCB_VIA backdrilled( nullptr );
+    backdrilled.SetViaType( VIATYPE::THROUGH );
+    backdrilled.Padstack().SecondaryDrill().start = B_Cu;
+    backdrilled.Padstack().SecondaryDrill().end = In40_Cu;
+    backdrilled.Padstack().SecondaryDrill().size = { pcbIUScale.mmToIU( 0.6 ), pcbIUScale.mmToIU( 0.6 ) };
+    backdrilled.SanitizeLayers();
+
+    BOOST_CHECK_EQUAL( backdrilled.Padstack().SecondaryDrill().start, B_Cu );
+    BOOST_CHECK_EQUAL( backdrilled.Padstack().SecondaryDrill().end, In40_Cu );
+    BOOST_CHECK_EQUAL( backdrilled.Padstack().SecondaryDrill().size.x, pcbIUScale.mmToIU( 0.6 ) );
+}
+
+
 BOOST_AUTO_TEST_SUITE_END()

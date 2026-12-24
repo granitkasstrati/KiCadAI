@@ -37,6 +37,7 @@
 #include <footprint.h>
 #include <font/font.h>
 #include <gr_text.h>
+#include <io/kicad/legacy_format.h>
 #include <pcb_track.h>
 #include <generators/pcb_tuning_pattern.h>
 #include <generators/pcb_via_stack.h>
@@ -96,6 +97,82 @@ BOOST_AUTO_TEST_CASE( EmptyBoardIsClean )
     BOOST_CHECK( !report.IsLossy() );
     BOOST_CHECK( !report.IsBlocked() );
     BOOST_CHECK( report.Entries().empty() );
+}
+
+
+BOOST_AUTO_TEST_CASE( CopperLayerLimitBlocksOlderExports )
+{
+    SETTINGS_MANAGER         settingsManager;
+    KI_TEST::SCOPED_TEMP_DIR tmp( "kicad_qa_copper_downgrade", "" );
+    const wxString           source = ( tmp.Path() / "source.kicad_pcb" ).wstring();
+    const wxString           output = ( tmp.Path() / "output.kicad_pcb" ).wstring();
+    PCB_IO_KICAD_SEXPR       io;
+
+    for( int count : { 32, 34, 64 } )
+    {
+        BOARD board;
+        board.SetCopperLayerCount( count );
+        board.SetEnabledLayers( LSET::AllCuMask( count ) );
+        io.SaveBoard( source, board );
+
+        for( const DOWNGRADE_TARGET& target : { kicad9, kicad10 } )
+        {
+            for( bool drop : { false, true } )
+            {
+                COMPATIBILITY_REPORT report;
+                bool                 exported =
+                        ExportBoardToOlderVersion( source, output, target, report, nullptr, wxEmptyString, drop );
+
+                BOOST_CHECK_EQUAL( exported, count == 32 );
+                BOOST_CHECK_EQUAL( report.IsBlocked(), count > 32 );
+                BOOST_CHECK_EQUAL( wxFileExists( output ), count == 32 );
+
+                if( exported )
+                {
+                    std::unique_ptr<BOARD> reloaded( io.LoadBoard( output, nullptr ) );
+                    BOOST_REQUIRE( reloaded );
+                    BOOST_CHECK_EQUAL( reloaded->GetCopperLayerCount(), count );
+
+                    const LSET highCopper =
+                            LSET::AllCuMask() & ~LSET::AllCuMask( KICAD_FORMAT::LEGACY::MAX_COPPER_LAYERS );
+                    BOOST_CHECK( ( reloaded->GetPlotOptions().GetLayerSelection() & highCopper ).none() );
+                    wxRemoveFile( output );
+                }
+            }
+        }
+    }
+}
+
+
+BOOST_AUTO_TEST_CASE( DisabledHighCopperTrackBlocksOlderExports )
+{
+    SETTINGS_MANAGER         settingsManager;
+    KI_TEST::SCOPED_TEMP_DIR tmp( "kicad_qa_disabled_copper" );
+    const wxString           source = ( tmp.Path() / "source.kicad_pcb" ).wstring();
+    const wxString           output = ( tmp.Path() / "output.kicad_pcb" ).wstring();
+    PCB_IO_KICAD_SEXPR       io;
+    BOARD                    board;
+    board.SetCopperLayerCount( 34 );
+    PCB_TRACK* track = new PCB_TRACK( &board );
+    track->SetLayer( In31_Cu );
+    track->SetEnd( VECTOR2I( 1000000, 0 ) );
+    track->SetWidth( 200000 );
+    board.Add( track );
+    board.SetCopperLayerCount( 32 );
+    io.SaveBoard( source, board );
+
+    std::unique_ptr<BOARD> reloaded( io.LoadBoard( source, nullptr ) );
+    BOOST_REQUIRE( reloaded && reloaded->Tracks().size() == 1 );
+    BOOST_CHECK_EQUAL( reloaded->GetCopperLayerCount(), 32 );
+    BOOST_CHECK( !reloaded->IsLayerEnabled( In31_Cu ) );
+    BOOST_CHECK_EQUAL( ( *reloaded->Tracks().begin() )->GetLayer(), In31_Cu );
+
+    for( const DOWNGRADE_TARGET& target : { kicad9, kicad10 } )
+    {
+        COMPATIBILITY_REPORT report;
+        BOOST_CHECK( !ExportBoardToOlderVersion( source, output, target, report ) );
+        BOOST_CHECK( report.IsBlocked() );
+    }
 }
 
 
@@ -296,6 +373,51 @@ BOOST_AUTO_TEST_CASE( CustomFootprintStackupBlocksKicad9 )
 
     BOOST_CHECK_EQUAL( ClassifyBoardForDowngrade( &board, kicad10 ).Count( DOWNGRADE_BUCKET::BLOCK ), 0 );
     BOOST_CHECK_EQUAL( ClassifyBoardForDowngrade( &board, kicad9 ).Count( DOWNGRADE_BUCKET::BLOCK ), 1 );
+}
+
+
+BOOST_AUTO_TEST_CASE( FootprintFileCustomPadRespectsTargetCopperLayers )
+{
+    SETTINGS_MANAGER         settingsManager;
+    KI_TEST::SCOPED_TEMP_DIR tmp( "kicad_qa_fp_pad_layers" );
+    const wxString           source = ( tmp.Path() / "pad.kicad_mod" ).wstring();
+    const wxString           output = ( tmp.Path() / "output.kicad_mod" ).wstring();
+    PCB_IO_KICAD_SEXPR       io;
+
+    for( PCB_LAYER_ID inner : { In30_Cu, In31_Cu } )
+    {
+        FOOTPRINT footprint( nullptr );
+        PAD*      pad = new PAD( &footprint );
+        pad->SetAttribute( PAD_ATTRIB::PTH );
+        pad->SetLayerSet( LSET::AllCuMask() );
+        pad->Padstack().SetMode( PADSTACK::MODE::CUSTOM );
+        pad->SetSize( F_Cu, VECTOR2I( 1800000, 1800000 ) );
+        pad->SetSize( inner, VECTOR2I( 1400000, 1400000 ) );
+        footprint.Add( pad );
+        io.FootprintSave( source, &footprint );
+
+        for( const DOWNGRADE_TARGET& target : { kicad9, kicad10 } )
+        {
+            const auto result = DowngradeFootprintFileToTemp( source, output, target );
+
+            if( inner == In31_Cu )
+            {
+                BOOST_CHECK( result == DOWNGRADE_FILE_RESULT::REFUSED );
+                continue;
+            }
+
+            BOOST_REQUIRE( result == DOWNGRADE_FILE_RESULT::CONVERTED );
+            wxFFile  file( output, wxT( "rb" ) );
+            wxString text;
+            BOOST_REQUIRE( file.IsOpened() && file.ReadAll( &text ) );
+            BOOST_CHECK( text.Contains( wxT( "\"In30.Cu\"" ) ) );
+            BOOST_CHECK( !text.Contains( wxT( "\"In31.Cu\"" ) ) );
+            wxString name;
+            auto     converted = io.ImportFootprint( output, name );
+            BOOST_REQUIRE( converted && converted->Pads().size() == 1 );
+            BOOST_CHECK( converted->Pads()[0]->GetSize( In30_Cu ) == VECTOR2I( 1400000, 1400000 ) );
+        }
+    }
 }
 
 
@@ -2038,6 +2160,9 @@ BOOST_AUTO_TEST_CASE( FootprintFileKeepsZoneLayers )
         zone->Outline()->Append( 0, pcbIUScale.mmToIU( 1 ) );
         fp->Add( zone );
 
+        PCB_IO_KICAD_SEXPR().FootprintSave( src, fp.get() );
+        BOOST_CHECK( DowngradeFootprintFileToTemp( src, dest, kicad10 ) == DOWNGRADE_FILE_RESULT::REFUSED );
+
         SaveFootprintForTarget( fp.get(), src, kicad10 );
     }
 
@@ -2053,6 +2178,35 @@ BOOST_AUTO_TEST_CASE( FootprintFileKeepsZoneLayers )
     BOOST_REQUIRE_EQUAL( converted->Zones().size(), 1 );
 
     BOOST_CHECK_EQUAL( converted->Zones()[0]->GetLayerSet().count(), srcAgain->Zones()[0]->GetLayerSet().count() );
+
+    // A legacy non-keepout "*.Cu" footprint zone must clip to 32 copper layers on load.
+    const wxString wildcard =
+            KI_TEST::GetPcbnewTestDataDir() + "plugins/altium/pcblib/Tracks.pretty/KEEP_OUT_LAYER.kicad_mod";
+    wxFFile  fixture( wildcard, wxT( "rb" ) );
+    wxString copperZone;
+    BOOST_REQUIRE( fixture.IsOpened() && fixture.ReadAll( &copperZone ) );
+    const size_t keepoutStart = copperZone.find( "(keepout" );
+    const size_t keepoutEnd = copperZone.find( "(fill", keepoutStart );
+    BOOST_REQUIRE( keepoutStart != wxString::npos && keepoutEnd != wxString::npos );
+    copperZone.erase( keepoutStart, keepoutEnd - keepoutStart );
+    {
+        wxFFile file( src, wxT( "wb" ) );
+        BOOST_REQUIRE( file.IsOpened() && file.Write( copperZone ) );
+    }
+
+    const LSET                 legacyCopper = LSET::AllCuMask( KICAD_FORMAT::LEGACY::MAX_COPPER_LAYERS );
+    std::unique_ptr<FOOTPRINT> loaded( reader.ImportFootprint( src, nameOut ) );
+    BOOST_REQUIRE( loaded && loaded->Zones().size() == 1 );
+    BOOST_CHECK( !loaded->Zones()[0]->GetIsRuleArea() );
+    BOOST_CHECK( loaded->Zones()[0]->GetLayerSet() == legacyCopper );
+
+    for( const DOWNGRADE_TARGET& target : { kicad9, kicad10 } )
+    {
+        BOOST_REQUIRE( DowngradeFootprintFileToTemp( src, dest, target ) == DOWNGRADE_FILE_RESULT::CONVERTED );
+        converted = reader.ImportFootprint( dest, nameOut );
+        BOOST_REQUIRE( converted && converted->Zones().size() == 1 );
+        BOOST_CHECK( converted->Zones()[0]->GetLayerSet() == legacyCopper );
+    }
 }
 
 

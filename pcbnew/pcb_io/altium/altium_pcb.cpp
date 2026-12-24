@@ -464,7 +464,7 @@ std::vector<PCB_LAYER_ID> ALTIUM_PCB::GetKicadLayersToIterate( ALTIUM_LAYER aAlt
 {
     if( aAltiumLayer == ALTIUM_LAYER::MULTI_LAYER || aAltiumLayer == ALTIUM_LAYER::KEEP_OUT_LAYER )
     {
-        int layerCount = m_board ? m_board->GetCopperLayerCount() : 32;
+        int                       layerCount = m_board ? m_board->GetCopperLayerCount() : MAX_CU_LAYERS;
         std::vector<PCB_LAYER_ID> layers;
         layers.reserve( layerCount );
 
@@ -1671,9 +1671,6 @@ void ALTIUM_PCB::ParseBoard6Data( const ALTIUM_PCB_COMPOUND_FILE&     aAltiumPcb
     if( reader.GetRemainingBytes() != 0 )
         THROW_IO_ERROR( wxT( "Board6 stream is not fully parsed" ) );
 
-    m_board->GetDesignSettings().SetAuxOrigin( elem.origin );
-    m_board->GetDesignSettings().SetGridOrigin( elem.origin );
-
     // read layercount from stackup, because LAYERSETSCOUNT is not always correct?!
     size_t layercount = 0;
     size_t layerid = static_cast<size_t>( ALTIUM_LAYER::TOP_LAYER );
@@ -1690,6 +1687,16 @@ void ALTIUM_PCB::ParseBoard6Data( const ALTIUM_PCB_COMPOUND_FILE&     aAltiumPcb
     }
 
     size_t kicadLayercount = ( layercount % 2 == 0 ) ? layercount : layercount + 1;
+
+    if( kicadLayercount > MAX_CU_LAYERS )
+    {
+        THROW_IO_ERRORF( _( "The Altium file defines %d copper layers, but KiCad supports "
+                            "a maximum of %d." ),
+                         static_cast<int>( layercount ), MAX_CU_LAYERS );
+    }
+
+    m_board->GetDesignSettings().SetAuxOrigin( elem.origin );
+    m_board->GetDesignSettings().SetGridOrigin( elem.origin );
     m_board->SetCopperLayerCount( kicadLayercount );
 
     BOARD_DESIGN_SETTINGS& designSettings = m_board->GetDesignSettings();
@@ -1705,7 +1712,8 @@ void ALTIUM_PCB::ParseBoard6Data( const ALTIUM_PCB_COMPOUND_FILE&     aAltiumPcb
     for( ; it != stackup.GetList().end() && ( *it )->GetType() != BS_ITEM_TYPE_COPPER; ++it )
         ;
 
-    auto cuLayer = LAYER_RANGE( F_Cu, B_Cu, 32 ).begin();
+    LAYER_RANGE cuRange( F_Cu, B_Cu, static_cast<int>( kicadLayercount ) );
+    auto        cuLayer = cuRange.begin();
 
     for( size_t altiumLayerId = static_cast<size_t>( ALTIUM_LAYER::TOP_LAYER );
             altiumLayerId <= elem.stackup.size() && altiumLayerId != 0;
@@ -1833,9 +1841,14 @@ int ALTIUM_PCB::HelperGetPadstackLayerIndex( PCB_LAYER_ID aLayer ) const
     // Footprint libraries carry no stackup, so Altium's mid layer N is KiCad's In N
     if( m_padstackLayerIndex.empty() )
     {
+        // B_Cu's ordinal follows KiCad's copper layer maximum, not Altium's fixed slots
+        if( aLayer == B_Cu )
+            return ALTIUM_BOTTOM_PADSTACK_IDX;
+
         size_t ordinal = CopperLayerToOrdinal( aLayer );
 
-        return ordinal < ALTIUM_PADSTACK_IDX_COUNT ? static_cast<int>( ordinal ) : -1;
+        // Mid layers stop at In30_Cu, the next slot is Altium's bottom layer
+        return ordinal < ALTIUM_BOTTOM_PADSTACK_IDX ? static_cast<int>( ordinal ) : -1;
     }
 
     auto it = m_padstackLayerIndex.find( aLayer );
@@ -5322,6 +5335,16 @@ void ALTIUM_PCB::ConvertPads6ToBoardItem( const APAD6& aElem )
 }
 
 
+static LSET altiumPadstackCopperLayers( const BOARD* aBoard )
+{
+    if( aBoard )
+        return aBoard->GetEnabledLayers() & LSET::AllCuMask();
+
+    // A footprint library has only the signal slots in the source padstack.
+    return LSET::AllCuMask( ALTIUM_PADSTACK_IDX_COUNT );
+}
+
+
 PAD* ALTIUM_PCB::ConvertVias6ToFootprintItem( FOOTPRINT* aFootprint, const AVIA6& aElem )
 {
     std::unique_ptr<PAD> pad = std::make_unique<PAD>( aFootprint );
@@ -5364,12 +5387,7 @@ PAD* ALTIUM_PCB::ConvertVias6ToFootprintItem( FOOTPRINT* aFootprint, const AVIA6
     {
         pad->Padstack().SetMode( PADSTACK::MODE::CUSTOM );
 
-        LSET cuLayers = LSET::AllCuMask();
-
-        if( m_board )
-            cuLayers &= m_board->GetEnabledLayers();
-
-        for( PCB_LAYER_ID layer : cuLayers )
+        for( PCB_LAYER_ID layer : altiumPadstackCopperLayers( aFootprint->GetBoard() ) )
         {
             int altiumIdx = HelperGetPadstackLayerIndex( layer );
 
@@ -5714,7 +5732,7 @@ void ALTIUM_PCB::ConvertPads6ToFootprintItemOnCopper( FOOTPRINT* aFootprint, con
         setCopperGeometry( B_Cu, HelperGetPadstackLayerIndex( B_Cu ), aElem.botshape,
                            aElem.botsize );
 
-        LSET intLayers = aFootprint->BoardLayerSet() & LSET::InternalCuMask();
+        LSET intLayers = altiumPadstackCopperLayers( aFootprint->GetBoard() ) & LSET::InternalCuMask();
 
         for( PCB_LAYER_ID layer : intLayers )
         {
@@ -6631,12 +6649,14 @@ void ALTIUM_PCB::HelperSetFootprintStackups()
             if( pad->Padstack().Mode() != PADSTACK::MODE::CUSTOM )
                 continue;
 
-            const LSET padInner = pad->GetLayerSet() & LSET::InternalCuMask();
+            const LSET padInner = pad->GetLayerSet() & m_board->GetEnabledLayers() & LSET::InternalCuMask();
 
             for( PCB_LAYER_ID layer : padInner )
             {
-                if( !pad->GetPrimitives( layer ).empty() )
+                if( pad->Padstack().HasExplicitDefinitionForLayer( layer ) && !pad->GetPrimitives( layer ).empty() )
+                {
                     drawnCopper.set( layer );
+                }
             }
         }
 
@@ -6883,7 +6903,7 @@ void ALTIUM_PCB::HelperFoldComponentCopperIntoPads()
                 if( !pad->GetNumber().IsEmpty() || pad->GetNetCode() <= 0 )
                     continue;
 
-                const LSET padCopper = pad->GetLayerSet() & LSET::AllCuMask();
+                const LSET padCopper = pad->GetLayerSet() & boardCopper;
 
                 for( PCB_LAYER_ID layer : padCopper )
                 {

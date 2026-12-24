@@ -223,16 +223,16 @@ PADS_LAYER_TYPE PADS_LAYER_MAPPER::ParseLayerName( const std::string& aLayerName
 
 PCB_LAYER_ID PADS_LAYER_MAPPER::mapInnerCopperLayer( int aPadsLayer ) const
 {
-    // PADS inner layers run 2..(count-1); KiCad In*_Cu IDs are spaced by 2.
+    // PADS inner layers run 2..(count-1).
     int innerIndex = aPadsLayer - 2;
 
     if( innerIndex < 0 )
         innerIndex = 0;
 
-    if( innerIndex >= 30 )
-        innerIndex = 29;
+    if( innerIndex >= MAX_CU_LAYERS - 2 )
+        innerIndex = MAX_CU_LAYERS - 3;
 
-    return static_cast<PCB_LAYER_ID>( In1_Cu + innerIndex * 2 );
+    return InnerCopperLayer( innerIndex + 1 );
 }
 
 

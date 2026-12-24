@@ -78,13 +78,17 @@ inline int PlotFormatValue( PLOT_FORMAT aFormat )
 
 inline void FormatPlot( OUTPUTFORMATTER* aOut, const PCB_PLOT_PARAMS& aPlot, bool aV9 )
 {
-    const int format = PlotFormatValue( aPlot.GetFormat() );
-    LSET      commonLayers;
+    const int  format = PlotFormatValue( aPlot.GetFormat() );
+    const LSET legacyMask = ~LSET::AllCuMask() | LSET::AllCuMask( MAX_COPPER_LAYERS );
+    LSET       layerSelection = aPlot.GetLayerSelection() & legacyMask;
+    LSET       commonLayers;
 
     for( PCB_LAYER_ID layer : aPlot.GetPlotOnAllLayersSequence() )
         commonLayers.set( layer );
 
-    aOut->Print( "(pcbplotparams(layerselection 0x%s)", FormatLayerSet( aPlot.GetLayerSelection() ).c_str() );
+    commonLayers &= legacyMask;
+
+    aOut->Print( "(pcbplotparams(layerselection 0x%s)", FormatLayerSet( layerSelection ).c_str() );
     aOut->Print( "(plot_on_all_layers_selection 0x%s)", FormatLayerSet( commonLayers ).c_str() );
     FormatBool( aOut, "disableapertmacros", aPlot.GetDisableGerberMacros() );
     FormatBool( aOut, "usegerberextensions", aPlot.GetUseGerberProtelExtensions() );
