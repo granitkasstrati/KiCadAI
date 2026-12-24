@@ -33,6 +33,7 @@
 #include <gal/definitions.h>
 #include <geometry/shape_poly_set.h>
 #include <font/glyph_types.h>
+#include <kiplatform/ui.h>
 #include <math/vector2wx.h>
 #include <math/util.h> // for KiROUND
 #include <trigo.h>
@@ -1492,6 +1493,8 @@ CAIRO_GAL::CAIRO_GAL( GAL_DISPLAY_OPTIONS& aDisplayOptions, wxWindow* aParent,
     allocateBitmaps();
 
     m_isInitialized = false;
+
+    KIPLATFORM::UI::ImmControl( this, false );
 }
 
 

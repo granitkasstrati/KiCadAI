@@ -32,6 +32,7 @@
 #include <gal/opengl/utils.h>
 #include <gal/definitions.h>
 #include <kicad_gl/gl_context_mgr.h>
+#include <kiplatform/ui.h>
 #include <geometry/shape_poly_set.h>
 #include <font/glyph_types.h>
 #include <math/vector2wx.h>
@@ -425,6 +426,8 @@ OPENGL_GAL::OPENGL_GAL( const KIGFX::VC_SETTINGS& aVcSettings, GAL_DISPLAY_OPTIO
     ufm_fontTexture = -1;
     ufm_fontTextureWidth = -1;
     m_swapInterval  = 0;
+
+    KIPLATFORM::UI::ImmControl( this, false );
 }
 
 

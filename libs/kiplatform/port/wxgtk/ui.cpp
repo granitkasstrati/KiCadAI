@@ -907,21 +907,90 @@ bool KIPLATFORM::UI::WarpPointer( wxWindow* aWindow, int aX, int aY )
 }
 
 
+#if !wxCHECK_VERSION( 3, 3, 4 )
+namespace
+{
+constexpr const char* IMM_ENABLED_KEY = "kicad-imm-enabled";
+constexpr const char* IMM_REALIZE_HOOKED_KEY = "kicad-imm-realize-hooked";
+
+
+void applyGtkImmControl( wxWindowGTK* aWindow, bool aEnable )
+{
+    if( !aWindow || aWindow->IsBeingDeleted() )
+        return;
+
+    GtkIMContext* imContext = aWindow->m_imContext;
+
+    if( !imContext || !GTK_IS_IM_MULTICONTEXT( imContext ) )
+        return;
+
+    if( !aEnable )
+    {
+        gtk_im_context_reset( imContext );
+        gtk_im_context_focus_out( imContext );
+        gtk_im_multicontext_set_context_id( GTK_IM_MULTICONTEXT( imContext ), "gtk-im-context-none" );
+    }
+    else
+    {
+        gtk_im_multicontext_set_context_id( GTK_IM_MULTICONTEXT( imContext ), nullptr );
+
+        if( aWindow->HasFocus() )
+            gtk_im_context_focus_in( imContext );
+    }
+}
+
+
+void onImmControlRealize( GtkWidget* aWidget, gpointer aUserData )
+{
+    wxWindowGTK* win = static_cast<wxWindowGTK*>( aUserData );
+
+    if( !win || win->IsBeingDeleted() )
+        return;
+
+    gpointer flag = g_object_get_data( G_OBJECT( aWidget ), IMM_ENABLED_KEY );
+    applyGtkImmControl( win, GPOINTER_TO_INT( flag ) != 0 );
+}
+} // namespace
+#endif
+
+
 void KIPLATFORM::UI::ImmControl( wxWindow* aWindow, bool aEnable )
 {
+    if( !aWindow )
+        return;
+
+#if wxCHECK_VERSION( 3, 3, 4 )
+    aWindow->EnableInputMethod( aEnable );
+#else
+    wxWindowGTK* win = static_cast<wxWindowGTK*>( aWindow );
+    GtkWidget*   connectWidget = win->GetConnectWidget();
+
+    if( !connectWidget )
+        return;
+
+    g_object_set_data( G_OBJECT( connectWidget ), IMM_ENABLED_KEY, GINT_TO_POINTER( aEnable ? 1 : 0 ) );
+
+    // wxWindowGTK creates m_imContext lazily on widget realization, so defer
+    // configuration until after wx's own realize handler has run.
+    if( !g_object_get_data( G_OBJECT( connectWidget ), IMM_REALIZE_HOOKED_KEY ) )
+    {
+        g_object_set_data( G_OBJECT( connectWidget ), IMM_REALIZE_HOOKED_KEY, GINT_TO_POINTER( 1 ) );
+        g_signal_connect_after( connectWidget, "realize", G_CALLBACK( onImmControlRealize ), win );
+    }
+
+    applyGtkImmControl( win, aEnable );
+#endif
 }
 
 
 void KIPLATFORM::UI::ImeNotifyCancelComposition( wxWindow* aWindow )
 {
     wxWindowGTK* win = static_cast<wxWindowGTK*>( aWindow );
-    if( win )
+
+    if( win && win->m_imContext )
     {
-        GtkIMContext* imContext = win->m_imContext;
-        if( imContext )
-        {
-            gtk_im_context_focus_out( imContext );
-        }
+        gtk_im_context_reset( win->m_imContext );
+        gtk_im_context_focus_out( win->m_imContext );
     }
 }
 
